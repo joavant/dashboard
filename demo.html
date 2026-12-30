@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dashboard Personnel - Demo</title>
+  <style>
+    :root {
+      --bg: #0f0f23;
+      --card: rgba(20, 20, 40, 0.6);
+      --card-hover: rgba(30, 30, 55, 0.7);
+      --primary: #6750a4;
+      --primary-hover: #785cb6;
+      --text: #e8e6f0;
+      --muted: #7a7a9e;
+      --success: #4ade80;
+      --warning: #fbbf24;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    h1, h2, h3 {
+      font-weight: 600;
+      letter-spacing: -0.02em;
+    }
+
+    /* Style liquid-glass */
+    .glass-card {
+      backdrop-filter: blur(20px) saturate(180%);
+      -webkit-backdrop-filter: blur(20px) saturate(180%);
+      border-radius: 20px;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      background: var(--card);
+      box-shadow: 0 8px 32px 0 rgba(31, 38, 108, 0.37);
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .glass-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 48px 0 rgba(31, 38, 108, 0.5);
+    }
+
+    .glass-card:active {
+      transform: translateY(0);
+    }
+
+    .glass-header {
+      padding: 1.5rem 2rem;
+      border-radius: 20px 20px 0 0;
+    }
+
+    .glass-body {
+      padding: 1.5rem 2rem;
+    }
+
+    .glass-footer {
+      padding: 1rem 2rem;
+      border-radius: 0 0 20px 20px;
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    /* Tiles/Buttons */
+    .tile {
+      background: var(--card);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px;
+      padding: 2rem 1.5rem;
+      text-align: center;
+      transition: all 0.2s ease;
+      cursor: pointer;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .tile:hover {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.15);
+    }
+
+    .tile:active {
+      transform: scale(0.98);
+    }
+
+    .tile .icon {
+      width: 48px;
+      height: 48px;
+      margin: 0 auto 1rem;
+      background: var(--primary);
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .tile .label {
+      font-size: 0.9rem;
+      opacity: 0.8;
+    }
+
+    /* Progress bar */
+    .progress-bar {
+      width: 100%;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 4px;
+      overflow: hidden;
+      margin: 0.5rem 0;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--success), #22c55e);
+      border-radius: 4px;
+      width: 0%;
+      transition: width 0.3s ease;
+    }
+
+    /* Stats */
+    .stat {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 0.5rem 0;
+      font-size: 0.9rem;
+      opacity: 0.7;
+    }
+
+    .stat .value {
+      font-weight: 600;
+      color: var(--primary);
+    }
+
+    /* Navigation */
+    .nav {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 1rem;
+      width: 100%;
+      max-width: 400px;
+      margin: 2rem 0;
+    }
+
+    /* Animations */
+    @keyframes fadeInUp {
+      from { opacity: 0; transform: translateY(20px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .animate-in {
+      animation: fadeInUp 0.4s ease forwards;
+    }
+
+    .delay-1 { animation-delay: 0.1s; }
+    .delay-2 { animation-delay: 0.2s; }
+    .delay-3 { animation-delay: 0.3s; }
+    .delay-4 { animation-delay: 0.4s; }
+    .delay-5 { animation-delay: 0.5s; }
+
+    /* Reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      .animate-in {
+        animation: none;
+      }
+      .progress-fill {
+        transition: width 0s;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <h1 style="margin-top: 2rem; font-size: 2rem; letter-spacing: -0.03em;">
+    Dashboard Personnel
+  </h1>
+
+  <p style="color: var(--muted); margin: 1rem 0 2rem;">Tableau de bord complet : tâches, calories, crypto, Pronote & finances</p>
+
+  <!-- Navigation -->
+  <div class="nav" aria-label="Modules principaux">
+    <a href="#tasks" class="tile">
+      <div class="icon">📋</div>
+      <div class="label">Tâches & Routines</div>
+    </a>
+    <a href="#calories" class="tile">
+      <div class="icon">🍎</div>
+      <div class="label">Calories</div>
+    </a>
+    <a href="#crypto" class="tile">
+      <div class="icon">₿</div>
+      <div class="label">Crypto & Bourse</div>
+    </a>
+    <a href="#pronote" class="tile">
+      <div class="icon">📓</div>
+      <div class="label">Devoirs Pronote</div>
+    </a>
+    <a href="#finance" class="tile">
+      <div class="icon">₿</div>
+      <div class="label">Finances</div>
+    </a>
+  </div>
+
+  <!-- Section Tâches -->
+  <section id="tasks" class="section glass-card animate-in delay-1">
+    <div class="glass-header">
+      <h2>Tâches & Routines</h2>
+    </div>
+    <div class="glass-body">
+      <p style="color: var(--muted); margin-bottom: 1rem;">Gestion des tâches quotidiennes avec priorités et suivis de séries.</p>
+      <div class="progress-bar">
+        <div class="progress-fill" style="width: 72%"></div>
+      </div>
+      <div class="stat"><span>72% complété</span></div>
+      <ul style="list-style: none; padding: 0; margin: 1rem 0;">
+        <li style="margin: 0.5rem 0; color: var(--muted);">• Rappel déjeuner</li>
+        <li style="margin: 0.5rem 0; color: var(--muted);">• Course alimentaire</li>
+        <li style="margin: 0.5rem 0; color: var(--muted);">• Routine matinale</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- Section Calories -->
+  <section id="calories" class="section glass-card animate-in delay-2">
+    <div class="glass-header">
+      <h2>Suivi Calorique</h2>
+    </div>
+    <div class="glass-body">
+      <p style="color: var(--muted); margin-bottom: 1rem;">Journal des repas et total quotidien.</p>
+      <div class="progress-bar">
+        <div class="progress-fill" style="width: 63%"></div>
+      </div>
+      <div class="stat"><span>1 845 / 2 000 kcal</span></div>
+    </div>
+  </section>
+
+  <!-- Section Crypto -->
+  <section id="crypto" class="section glass-card animate-in delay-3">
+    <div class="glass-header">
+      <h2>Crypto & Bourse</h2>
+    </div>
+    <div class="glass-body">
+      <p style="color: var(--muted); margin-bottom: 1rem;">Cours en temps réel (API publique CoinGecko).</p>
+      <div class="stat" style="font-size: 1rem;">
+        <span>Valeur portefeuille : $42 800</span>
+        <span style="color: var(--muted);">+2.3% 24h</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Section Pronote -->
+  <section id="pronote" class="section glass-card animate-in delay-4">
+    <div class="glass-header">
+      <h2>Devoirs Pronote</h2>
+    </div>
+    <div class="glass-body">
+      <p style="color: var(--muted); margin-bottom: 1rem;">Intégration sécurisée via compte utilisateur.</p>
+      <div class="stat"><span>3 devoirs en cours</span></div>
+      <p style="color: var(--muted); font-size: 0.85rem; margin-top: 1rem;">
+        ⚠ Connexion non-officielle, sélecteurs HTML sujets à changement.
+      </p>
+    </div>
+  </section>
+
+  <!-- Section Finances -->
+  <section id="finance" class="section glass-card animate-in delay-5">
+    <div class="glass-header">
+      <h2>Finances (Démo)</h2>
+    </div>
+    <div class="glass-body">
+      <p style="color: var(--muted); margin-bottom: 1rem;">Solde agrégé en lecture seule.</p>
+      <div class="progress-bar">
+        <div class="progress-fill" style="width: 89%"></div>
+      </div>
+      <div class="stat"><span>$3 200 total</span></div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="glass-footer" style="margin-top: 3rem;">
+    <p style="color: var(--muted); font-size: 0.85rem;">
+      Demo Flutter • Mode sombre par défaut • Aucune donnée stockée en dur
+    </p>
+  </footer>
+
+</body>
+</html>
