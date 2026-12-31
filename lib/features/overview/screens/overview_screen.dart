@@ -108,10 +108,14 @@ class _PatrimoineCard extends StatelessWidget {
             child: CustomPaint(painter: _WealthChartPainter(fin: d.balanceTotal, crypto: d.cryptoTot)),
           ),
           const SizedBox(height: 8),
-          Wrap(spacing: 16, runSpacing: 6, children: [
-            _LegendDot(color: GlassTokens.finance, label: 'Épargne & Banque · ${Formatters.eur(d.balanceTotal)}'),
-            _LegendDot(color: GlassTokens.crypto, label: 'Portefeuille Crypto · ${Formatters.usd(d.cryptoTot)}'),
-          ]),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _LegendDot(color: GlassTokens.finance, label: 'Épargne & Banque · ${Formatters.eur(d.balanceTotal)}'),
+              const SizedBox(height: 4),
+              _LegendDot(color: GlassTokens.crypto, label: 'Portefeuille Crypto · ${Formatters.usd(d.cryptoTot)}'),
+            ],
+          ),
         ],
       ),
     );
@@ -123,10 +127,17 @@ class _LegendDot extends StatelessWidget {
   final Color color;
   final String label;
   @override
-  Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
+  Widget build(BuildContext context) => Row(children: [
         Container(width: 8, height: 8, decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(2))),
         const SizedBox(width: 6),
-        Text(label, style: const TextStyle(fontSize: 11.5, color: GlassTokens.text2)),
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11.5, color: GlassTokens.text2),
+          ),
+        ),
       ]);
 }
 

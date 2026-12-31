@@ -99,45 +99,56 @@ class _SlotTile extends StatelessWidget {
   final bool isNext;
 
   @override
-  Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.only(bottom: 9),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: isNext ? GlassTokens.tint(GlassTokens.pronote, 22) : GlassTokens.fillSubtle,
-          borderRadius: BorderRadius.circular(GlassTokens.radiusMd),
-          border: Border(
-            left: BorderSide(color: Color(slot.accent), width: 3),
-            top: BorderSide(color: isNext ? GlassTokens.tint(GlassTokens.pronote, 72) : GlassTokens.border),
-            right: BorderSide(color: isNext ? GlassTokens.tint(GlassTokens.pronote, 72) : GlassTokens.border),
-            bottom: BorderSide(color: isNext ? GlassTokens.tint(GlassTokens.pronote, 72) : GlassTokens.border),
-          ),
-        ),
+  Widget build(BuildContext context) {
+    final accent = Color(slot.accent);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 9),
+      decoration: GlassTokens.cardDecoration(
+        radius: GlassTokens.radiusMd,
+        fillColor: isNext ? GlassTokens.tint(GlassTokens.pronote, 22) : GlassTokens.fillSubtle,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
         child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              width: 100,
-              child: Text(slot.time, style: TextStyle(fontSize: 12, fontFeatures: const [FontFeature.tabularFigures()], color: isNext ? GlassTokens.pronote : GlassTokens.text3, fontWeight: isNext ? FontWeight.w600 : FontWeight.w400)),
-            ),
+            // Bandeau d'accent (la bordure du verre reste uniforme).
+            Container(width: 3, color: accent),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Wrap(spacing: 6, runSpacing: 4, children: [
-                    Text(slot.subject, style: Theme.of(context).textTheme.titleSmall),
-                    if (isNext) const GlassBadge(label: 'Prochain cours', color: GlassTokens.pronote),
-                  ]),
-                  const SizedBox(height: 3),
-                  Wrap(spacing: 10, children: [
-                    Text(slot.room, style: Theme.of(context).textTheme.labelSmall),
-                    Text(slot.professor, style: Theme.of(context).textTheme.labelSmall),
-                  ]),
-                ],
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 96,
+                      child: Text(slot.time, style: TextStyle(fontSize: 12, fontFeatures: const [FontFeature.tabularFigures()], color: isNext ? GlassTokens.pronote : GlassTokens.text3, fontWeight: isNext ? FontWeight.w600 : FontWeight.w400)),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(spacing: 6, runSpacing: 4, children: [
+                            Text(slot.subject, style: Theme.of(context).textTheme.titleSmall),
+                            if (isNext) const GlassBadge(label: 'Prochain cours', color: GlassTokens.pronote),
+                          ]),
+                          const SizedBox(height: 3),
+                          Wrap(spacing: 10, runSpacing: 2, children: [
+                            Text(slot.room, style: Theme.of(context).textTheme.labelSmall),
+                            Text(slot.professor, style: Theme.of(context).textTheme.labelSmall),
+                          ]),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _HomeworkTile extends StatelessWidget {

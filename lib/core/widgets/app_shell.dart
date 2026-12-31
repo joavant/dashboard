@@ -79,31 +79,44 @@ class _Header extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: GlassCard(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(children: [
-                    Container(
-                      width: 26, height: 26,
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        gradient: const LinearGradient(colors: [Color(0x59A78BFA), Color(0x3060A5FA)]),
-                        border: Border.all(color: GlassTokens.border),
-                      ),
-                      child: const Icon(Icons.blur_on_outlined, size: 15, color: GlassTokens.text1),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Sur écran étroit, la recherche passe sous le titre : cible tactile
+            // plus confortable et aucun débordement.
+            final narrow = constraints.maxWidth < 380;
+            final title = Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  Container(
+                    width: 26, height: 26,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(8),
+                      gradient: const LinearGradient(colors: [Color(0x59A78BFA), Color(0x3060A5FA)]),
+                      border: Border.all(color: GlassTokens.border),
                     ),
-                    const SizedBox(width: 9),
-                    Text(greeting, style: Theme.of(context).textTheme.titleLarge),
-                  ]),
-                  const SizedBox(height: 2),
-                  Text('${Formatters.today()} · Tout est synchronisé', style: Theme.of(context).textTheme.labelSmall),
-                ],
-              ),
-            ),
-            SizedBox(
+                    child: const Icon(Icons.blur_on_outlined, size: 15, color: GlassTokens.text1),
+                  ),
+                  const SizedBox(width: 9),
+                  Flexible(
+                    child: Text(
+                      greeting,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                ]),
+                const SizedBox(height: 2),
+                Text(
+                  '${Formatters.today()} · Tout est synchronisé',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+              ],
+            );
+            final search = SizedBox(
               height: GlassTokens.touchTarget,
               child: Material(
                 color: Colors.transparent,
@@ -112,25 +125,40 @@ class _Header extends StatelessWidget {
                   borderRadius: BorderRadius.circular(GlassTokens.radiusMd),
                   onTap: () => _openCommandSheet(context),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    padding: EdgeInsets.symmetric(horizontal: narrow ? 10 : 12),
                     decoration: BoxDecoration(
                       color: GlassTokens.fillSubtle,
                       borderRadius: BorderRadius.circular(GlassTokens.radiusMd),
                       border: Border.all(color: GlassTokens.border),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.search_rounded, size: 18, color: GlassTokens.text2),
-                        SizedBox(width: 8),
-                        Text('Rechercher', style: TextStyle(fontSize: 13, color: GlassTokens.text2)),
+                        const Icon(Icons.search_rounded, size: 18, color: GlassTokens.text2),
+                        if (!narrow) ...[
+                          const SizedBox(width: 8),
+                          const Text('Rechercher', style: TextStyle(fontSize: 13, color: GlassTokens.text2)),
+                        ],
                       ],
                     ),
                   ),
                 ),
               ),
-            ),
-          ],
+            );
+            if (narrow) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [title, const SizedBox(height: 10), SizedBox(width: double.infinity, child: search)],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: title),
+                const SizedBox(width: 12),
+                search,
+              ],
+            );
+          },
         ),
       ),
     );
