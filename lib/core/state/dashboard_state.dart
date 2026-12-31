@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
-import 'package:intl/number_symbols_data.dart';
 import 'package:uuid/uuid.dart';
 
 import 'models.dart';
@@ -241,8 +240,9 @@ class DashboardController extends StateNotifier<AsyncValue<DashboardData>> {
 /// (en-tête de l'application, historique…). L'initialisation est faite ici pour
 /// être valable dans l'app comme dans les tests.
 void initializeFormatters() {
+  // Les symboles numériques `intl` sont directement disponibles ; seule la
+  // table des dates doit être initialisée.
   initializeDateFormatting('fr_FR', null);
-  initializeNumberFormatting();
 }
 
 abstract final class Formatters {
