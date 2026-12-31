@@ -1,18 +1,6 @@
 import 'package:http/http.dart' as http;
 
-class PronoteHomework {
-  const PronoteHomework({
-    required this.id,
-    required this.subject,
-    required this.title,
-    required this.dueDate,
-  });
-
-  final String id;
-  final String subject;
-  final String title;
-  final String dueDate;
-}
+import '../models/pronote_homework.dart';
 
 /// Client Pronote non-officiel (scraping).
 ///

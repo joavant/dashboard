@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -16,8 +19,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  verify-demo:
     runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install jsdom
+        run: npm i jsdom@26
+
+      - name: Verify the Liquid Glass demo
+        run: node tools/verify-demo.js
+
+  deploy:
+    needs: verify-demo
+    # Le déploiement n'est autorisé que depuis main (protection d'environnement GitHub Pages).
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

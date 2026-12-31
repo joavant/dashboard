@@ -1,0 +1,204 @@
+import '../../features/tasks/models/task.dart';
+import '../../features/calories/models/meal.dart';
+import '../../features/finance/models/bank_account.dart';
+import '../../features/pronote/models/pronote_homework.dart';
+
+class CryptoPosition {
+  const CryptoPosition({
+    required this.id,
+    required this.symbol,
+    required this.name,
+    required this.price,
+    required this.change24h,
+    required this.quantity,
+    required this.costBasis,
+    this.history = const [0.95, 0.98, 1.0],
+  });
+
+  final String id;
+  final String symbol;
+  final String name;
+  final double price;
+  final double change24h;
+  final double quantity;
+  final double costBasis;
+  final List<double> history;
+
+  double get value => price * quantity;
+  double get pnl24h => value * (change24h / 100);
+}
+
+class FinanceTransaction {
+  const FinanceTransaction({
+    required this.id,
+    required this.label,
+    required this.date,
+    required this.category,
+    required this.amount,
+  });
+
+  final String id;
+  final String label;
+  final String date;
+  final String category;
+  final double amount;
+}
+
+class SavingsGoal {
+  const SavingsGoal({required this.name, required this.current, required this.target});
+
+  final String name;
+  final double current;
+  final double target;
+}
+
+class ScheduleSlot {
+  const ScheduleSlot({
+    required this.time,
+    required this.subject,
+    required this.room,
+    required this.professor,
+    required this.accent,
+  });
+
+  final String time;
+  final String subject;
+  final String room;
+  final String professor;
+  final int accent;
+}
+
+class PronoteGrade {
+  const PronoteGrade({
+    required this.subject,
+    required this.average,
+    required this.lastGrade,
+    required this.coefficient,
+  });
+
+  final String subject;
+  final double average;
+  final String lastGrade;
+  final int coefficient;
+}
+
+/// Snapshot complet et immuable partagé entre la vue d'ensemble et les 5 modules.
+class DashboardData {
+  const DashboardData({
+    required this.tasks,
+    required this.meals,
+    required this.calorieTarget,
+    required this.waterGlasses,
+    required this.waterGoal,
+    required this.cryptoPositions,
+    required this.cryptoPeriod,
+    required this.accounts,
+    required this.transactions,
+    required this.savingsGoals,
+    required this.schedule,
+    required this.homework,
+    required this.grades,
+    this.taskPriorityFilter,
+    this.taskTagFilter,
+    required this.tasksViewMode,
+  });
+
+  final List<Task> tasks;
+  final List<MealEntry> meals;
+  final int calorieTarget;
+  final int waterGlasses;
+  final int waterGoal;
+  final List<CryptoPosition> cryptoPositions;
+  final String cryptoPeriod;
+  final List<BankAccount> accounts;
+  final List<FinanceTransaction> transactions;
+  final List<SavingsGoal> savingsGoals;
+  final List<ScheduleSlot> schedule;
+  final List<PronoteHomework> homework;
+  final List<PronoteGrade> grades;
+  final TaskPriority? taskPriorityFilter;
+  final String? taskTagFilter;
+  final String tasksViewMode; // 'list' | 'kanban'
+
+  // --- Sélecteurs partagés (garantissent la cohérence overview ↔ modules) ---
+  int get totalKcal => meals.fold(0, (s, m) => s + m.calories);
+  int get remainingKcal => (calorieTarget - totalKcal).clamp(0, calorieTarget).toInt();
+  int get protein => meals.fold(0, (s, m) => s + m.protein);
+  int get carbs => meals.fold(0, (s, m) => s + m.carbs);
+  int get fat => meals.fold(0, (s, m) => s + m.fat);
+
+  double get cryptoTot => cryptoPositions.fold(0.0, (s, p) => s + p.value);
+  double get cryptoPnl24h => cryptoPositions.fold(0.0, (s, p) => s + p.pnl24h);
+  double get cryptoPnlTotal => cryptoPositions.fold(0.0, (s, p) => s + (p.price - p.costBasis) * p.quantity);
+  CryptoPosition? get bestCrypto {
+    if (cryptoPositions.isEmpty) return null;
+    return cryptoPositions.reduce((a, b) => a.change24h >= b.change24h ? a : b);
+  }
+
+  double get balanceTotal => accounts.fold(0.0, (s, a) => s + a.balance);
+  double get savingsBalance => accounts.where((a) => a.type == 'Épargne').fold(0.0, (s, a) => s + a.balance);
+  double get income => transactions.where((t) => t.amount > 0).fold(0.0, (s, t) => s + t.amount);
+  double get expenses => transactions.where((t) => t.amount < 0).fold(0.0, (s, t) => s + t.amount.abs());
+
+  int get tasksDone => tasks.where((t) => t.isDone).length;
+  List<Task> get filteredTasks => tasks.where((t) {
+        if (taskPriorityFilter != null && t.priority != taskPriorityFilter) return false;
+        if (taskTagFilter != null && taskTagFilter != 'all' && t.tag != taskTagFilter) return false;
+        return true;
+      }).toList();
+  List<String> get taskTags {
+    final s = <String>{for (final t in tasks) t.tag};
+    final l = s.toList()..sort();
+    return l;
+  }
+
+  ScheduleSlot? get nextClass {
+    final now = DateTime.now();
+    final mins = now.hour * 60 + now.minute;
+    for (final s in schedule) {
+      final m = RegExp(r'^(\d{1,2})h(\d{2})').firstMatch(s.time);
+      if (m == null) continue;
+      final slotMins = int.parse(m.group(1)!) * 60 + int.parse(m.group(2)!);
+      if (slotMins > mins) return s;
+    }
+    return schedule.isEmpty ? null : schedule.first;
+  }
+
+  DashboardData copyWith({
+    List<Task>? tasks,
+    List<MealEntry>? meals,
+    int? calorieTarget,
+    int? waterGlasses,
+    int? waterGoal,
+    List<CryptoPosition>? cryptoPositions,
+    String? cryptoPeriod,
+    List<BankAccount>? accounts,
+    List<FinanceTransaction>? transactions,
+    List<SavingsGoal>? savingsGoals,
+    List<ScheduleSlot>? schedule,
+    List<PronoteHomework>? homework,
+    List<PronoteGrade>? grades,
+    TaskPriority? taskPriorityFilter,
+    String? taskTagFilter,
+    String? tasksViewMode,
+    bool clearPriorityFilter = false,
+    bool clearTagFilter = false,
+  }) => DashboardData(
+        tasks: tasks ?? this.tasks,
+        meals: meals ?? this.meals,
+        calorieTarget: calorieTarget ?? this.calorieTarget,
+        waterGlasses: waterGlasses ?? this.waterGlasses,
+        waterGoal: waterGoal ?? this.waterGoal,
+        cryptoPositions: cryptoPositions ?? this.cryptoPositions,
+        cryptoPeriod: cryptoPeriod ?? this.cryptoPeriod,
+        accounts: accounts ?? this.accounts,
+        transactions: transactions ?? this.transactions,
+        savingsGoals: savingsGoals ?? this.savingsGoals,
+        schedule: schedule ?? this.schedule,
+        homework: homework ?? this.homework,
+        grades: grades ?? this.grades,
+        taskPriorityFilter: clearPriorityFilter ? null : (taskPriorityFilter ?? this.taskPriorityFilter),
+        taskTagFilter: clearTagFilter ? null : (taskTagFilter ?? this.taskTagFilter),
+        tasksViewMode: tasksViewMode ?? this.tasksViewMode,
+      );
+}

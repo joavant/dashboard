@@ -1,65 +1,280 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../core/storage/secure_storage.dart';
+import '../../../core/state/dashboard_state.dart';
+import '../../../core/state/models.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/glass.dart';
+import '../../../core/widgets/state_view.dart';
+import '../models/pronote_homework.dart';
 
-final secureStorageProvider = Provider<SecureStorage>((ref) => SecureStorage.instance);
-
+/// Pronote : emploi du temps du jour, devoirs cochables, moyennes (noms complets)
+/// et vie scolaire. Saisie manuelle uniquement, aucune donnée d'identification en dur.
 class PronoteScreen extends ConsumerWidget {
   const PronoteScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final secure = ref.watch(secureStorageProvider);
-    final login = ref.watch(
-      FutureProvider<String?>((ref) async => secure.getPronoteLogin()),
+    return DashboardView(
+      builder: (context, ref, d) {
+        final next = d.nextClass;
+        final avg = d.grades.isEmpty ? 0.0 : d.grades.map((g) => g.average).reduce((a, b) => a + b) / d.grades.length;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
+          children: [
+            _Pair(
+              left: GlassCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CardHeader(title: 'Emploi du temps du jour', trailing: GlassChip(label: Formatters.today(), selected: true, onTap: null)),
+                    for (final s in d.schedule) _SlotTile(slot: s, isNext: next?.time == s.time),
+                  ],
+                ),
+              ),
+              right: GlassCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CardHeader(
+                      title: 'Devoirs à rendre',
+                      trailing: GlassButton(label: 'Devoir', compact: true, onPressed: () => _showAddHomework(context, ref)),
+                    ),
+                    for (final h in d.homework) _HomeworkTile(homework: h, ref: ref),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 14),
+            _Pair(
+              left: GlassCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CardHeader(title: 'Moyennes par matière', subtitle: 'Trimestre 2 · Moyenne ${avg.toStringAsFixed(1)} / 20'),
+                    for (final g in d.grades) _GradeBar(grade: g),
+                  ],
+                ),
+              ),
+              right: GlassCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    CardHeader(title: 'Vie scolaire & assiduité', trailing: const GlassBadge(label: 'Statut irréprochable', up: true, color: GlassTokens.ok)),
+                    Row(children: [
+                      Expanded(child: _Stat(title: 'Absences non justifiées', value: '0', color: GlassTokens.ok)),
+                      const SizedBox(width: 10),
+                      Expanded(child: _Stat(title: 'Retard (justifié)', value: '1', color: GlassTokens.warn)),
+                    ]),
+                    const SizedBox(height: 14),
+                    Text('Dernière note saisie', style: Theme.of(context).textTheme.labelMedium),
+                    const SizedBox(height: 6),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: GlassTokens.cardDecoration(radius: GlassTokens.radiusMd, fillColor: GlassTokens.fillSubtle),
+                      child: Row(children: [
+                        const Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Text('DS N°3 · Informatique (Arbres binaires)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                            SizedBox(height: 3),
+                            Text('Coeff. 3 · Moyenne classe : 13.4/20', style: TextStyle(fontSize: 11.5, color: GlassTokens.text3)),
+                          ]),
+                        ),
+                        const Text('18.5 /20', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: GlassTokens.ok, fontFeatures: [FontFeature.tabularFigures()])),
+                      ]),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
+  }
+}
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Devoirs Pronote')),
-      body: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.all(16),
-            child: Text(
-              'Pronote n’a pas d’API publique. La connexion non officielle '
-              '(scraping) peut violer les conditions d’utilisation et '
-              'fragiliser le client selon les changements du site. '
-              'Mode sûr : saisie manuelle.',
-              style: TextStyle(fontSize: 12),
-            ),
-          ),
-          Expanded(
-            child: login.when(
-              data: (v) => Center(child: Text(v == null ? 'Non connecté' : 'Connecté')),
-              loading: () => const Center(child: CircularProgressIndicator()),
-              error: (e, _) => Center(child: Text('Erreur : $e')),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              children: [
-                const Text('Saisie manuelle des devoirs à venir'),
-                const SizedBox(height: 8),
-                TextField(
-                  decoration: const InputDecoration(labelText: 'Titre du devoir'),
+class _SlotTile extends StatelessWidget {
+  const _SlotTile({required this.slot, required this.isNext});
+  final ScheduleSlot slot;
+  final bool isNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Color(slot.accent);
+    return Container(
+      margin: const EdgeInsets.only(bottom: 9),
+      decoration: GlassTokens.cardDecoration(
+        radius: GlassTokens.radiusMd,
+        fillColor: isNext ? GlassTokens.tint(GlassTokens.pronote, 22) : GlassTokens.fillSubtle,
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Bandeau d'accent (la bordure du verre reste uniforme).
+            Container(width: 3, color: accent),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(
+                      width: 96,
+                      child: Text(slot.time, style: TextStyle(fontSize: 12, fontFeatures: const [FontFeature.tabularFigures()], color: isNext ? GlassTokens.pronote : GlassTokens.text3, fontWeight: isNext ? FontWeight.w600 : FontWeight.w400)),
+                    ),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Wrap(spacing: 6, runSpacing: 4, children: [
+                            Text(slot.subject, style: Theme.of(context).textTheme.titleSmall),
+                            if (isNext) const GlassBadge(label: 'Prochain cours', color: GlassTokens.pronote),
+                          ]),
+                          const SizedBox(height: 3),
+                          Wrap(spacing: 10, runSpacing: 2, children: [
+                            Text(slot.room, style: Theme.of(context).textTheme.labelSmall),
+                            Text(slot.professor, style: Theme.of(context).textTheme.labelSmall),
+                          ]),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                const TextField(
-                  decoration: InputDecoration(labelText: 'Date d’échéance (AAAA-MM-JJ)'),
-                ),
-                const SizedBox(height: 8),
-                TextButton(
-                  onPressed: () {
-                    // À implémenter : ajout à une table locale.
-                  },
-                  child: const Text('Ajouter'),
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
+}
+
+class _HomeworkTile extends StatelessWidget {
+  const _HomeworkTile({required this.homework, required this.ref});
+  final PronoteHomework homework;
+  final WidgetRef ref;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 5),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            GlassCheckbox(checked: homework.done, label: homework.title, onChanged: (_) => ref.read(dashboardProvider.notifier).toggleHomework(homework.id)),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(homework.title, style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w500, color: homework.done ? GlassTokens.text3 : GlassTokens.text1), overflow: TextOverflow.visible),
+                  const SizedBox(height: 4),
+                  Wrap(spacing: 8, children: [
+                    GlassBadge(label: homework.subject, color: GlassTokens.pronote),
+                    Text(homework.dueDate, style: Theme.of(context).textTheme.labelSmall),
+                  ]),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+class _GradeBar extends StatelessWidget {
+  const _GradeBar({required this.grade});
+  final PronoteGrade grade;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 7),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(grade.subject, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500, color: GlassTokens.text1), overflow: TextOverflow.visible),
+                  Text('Dernière note : ${grade.lastGrade} · Coeff. ${grade.coefficient}', style: Theme.of(context).textTheme.labelSmall),
+                ]),
+              ),
+              const SizedBox(width: 8),
+              Text('${grade.average.toStringAsFixed(1)} / 20', style: Theme.of(context).textTheme.labelMedium?.copyWith(color: GlassTokens.text1, fontFeatures: const [FontFeature.tabularFigures()])),
+            ]),
+            const SizedBox(height: 6),
+            GlassMeter(value: grade.average / 20, color: GlassTokens.pronote),
+          ],
+        ),
+      );
+}
+
+class _Stat extends StatelessWidget {
+  const _Stat({required this.title, required this.value, required this.color});
+  final String title;
+  final String value;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(14),
+        decoration: GlassTokens.cardDecoration(radius: GlassTokens.radiusMd, fillColor: GlassTokens.fillSubtle),
+        child: Column(children: [
+          Text(value, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: color, fontFeatures: const [FontFeature.tabularFigures()])),
+          const SizedBox(height: 2),
+          Text(title, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelSmall),
+        ]),
+      );
+}
+
+class _Pair extends StatelessWidget {
+  const _Pair({required this.left, required this.right});
+  final Widget left;
+  final Widget right;
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.sizeOf(context).width < 900) {
+      return Column(children: [left, const SizedBox(height: 14), right]);
+    }
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Expanded(child: left),
+      const SizedBox(width: 14),
+      Expanded(child: right),
+    ]);
+  }
+}
+
+void _showAddHomework(BuildContext context, WidgetRef ref) {
+  final sub = TextEditingController(text: 'Mathématiques');
+  final title = TextEditingController();
+  final due = TextEditingController(text: 'Lundi 6 Janvier');
+  showGlassSheet(
+    context,
+    title: 'Nouveau Devoir Pronote',
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(controller: sub, decoration: const InputDecoration(labelText: 'Matière')),
+        const SizedBox(height: 12),
+        TextField(controller: title, autofocus: true, decoration: const InputDecoration(labelText: 'Intitulé du devoir', hintText: 'Ex: DM N°4 exercices 1 à 3')),
+        const SizedBox(height: 12),
+        TextField(controller: due, decoration: const InputDecoration(labelText: "Date d'échéance")),
+        const SizedBox(height: 18),
+        Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annuler')),
+          const SizedBox(width: 8),
+          FilledButton(
+            onPressed: () async {
+              if (sub.text.trim().isEmpty || title.text.trim().isEmpty) return;
+              await ref.read(dashboardProvider.notifier).addHomework(subject: sub.text, title: title.text, due: due.text);
+              if (context.mounted) {
+                Navigator.pop(context);
+                showToast(context, 'Devoir ajouté');
+              }
+            },
+            child: const Text('Ajouter'),
+          ),
+        ]),
+      ],
+    ),
+  );
 }

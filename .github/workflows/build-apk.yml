@@ -3,7 +3,17 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-apk:
@@ -12,31 +22,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v2
-        with:
-          api-key: ${{ secrets.ANDROID_API_KEY }}
-          components: "cmdline-tools;latest"
-
-      - uses: actions/setup-java@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: actions/setup-flutter@v3
+      # Le runner ubuntu-latest embarque déjà le SDK Android (ANDROID_SDK_ROOT).
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
       - name: Accept Android licenses
         run: |
-          yes | sdkmanager --licenses
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-
-      - name: Install build tools
-        run: |
-          sdkmanager "platforms;android-33"
-          sdkmanager "build-tools;33.0.2"
-          sdkmanager "ndk;25.2.1367715"
+          yes | sdkmanager --licenses > /dev/null || true
 
       - run: flutter --version
 
@@ -44,14 +46,65 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze --no-fatal-infos
+        id: analyze
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter analyze --no-fatal-infos 2>&1 | tee analyze.txt
+
+      - name: Tests
+        id: tests
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter test 2>&1 | tee test.txt
 
       - name: Build APK (release, signé avec les clés de debug pour CI)
-        run: flutter build apk --release
+        id: build
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter build apk --release 2>&1 | tee build.txt
+
+      # Les rapports sont publiés dans la PR : consultables sans accès aux
+      # artefacts du run.
+      - name: Publish CI report
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo '### Rapport de build CI'
+            echo
+            for f in analyze test build; do
+              if [ -f "$f.txt" ]; then
+                echo "#### $f"
+                echo
+                echo '```'
+                cat "$f.txt"
+                echo '```'
+                echo
+              fi
+            done
+          } > ci-report.md
+          gh pr comment "${{ github.event.pull_request.number }}" --body-file ci-report.md --edit-last 2>/dev/null \
+            || gh pr comment "${{ github.event.pull_request.number }}" --body-file ci-report.md 2>/dev/null \
+            || echo "publication impossible (hors pull_request ?)"
 
       - name: Upload APK artifact
+        if: steps.build.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
           name: dashboard-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
+
+      - name: Gate
+        if: always()
+        run: |
+          [ "${{ steps.analyze.outcome }}" = success ] || exit 1
+          [ "${{ steps.tests.outcome }}" = success ] || exit 1
+          [ "${{ steps.build.outcome }}" = success ] || exit 1
