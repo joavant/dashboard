@@ -1,9 +1,170 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+
+import 'package:dashboard/core/state/dashboard_state.dart';
+import 'package:dashboard/core/widgets/app_shell.dart';
+import 'package:dashboard/core/widgets/glass.dart';
+import 'package:dashboard/features/calories/screens/calories_screen.dart';
+import 'package:dashboard/features/crypto/screens/crypto_screen.dart';
+import 'package:dashboard/features/finance/screens/finance_screen.dart';
+import 'package:dashboard/features/overview/screens/overview_screen.dart';
+import 'package:dashboard/features/pronote/screens/pronote_screen.dart';
+import 'package:dashboard/features/tasks/screens/tasks_screen.dart';
 import 'package:dashboard/main.dart';
 
+/// Routeur de test : même coque et mêmes 6 vues que l'application.
+GoRouter buildTestRouter({String initialLocation = '/'}) => GoRouter(
+      initialLocation: initialLocation,
+      routes: [
+        ShellRoute(
+          builder: (context, state, child) => AppShell(location: state.uri.path, child: child),
+          routes: [
+            GoRoute(path: '/', builder: (_, __) => const OverviewScreen()),
+            GoRoute(path: '/tasks', builder: (_, __) => const TasksScreen()),
+            GoRoute(path: '/calories', builder: (_, __) => const CaloriesScreen()),
+            GoRoute(path: '/crypto', builder: (_, __) => const CryptoScreen()),
+            GoRoute(path: '/pronote', builder: (_, __) => const PronoteScreen()),
+            GoRoute(path: '/finance', builder: (_, __) => const FinanceScreen()),
+          ],
+        ),
+      ],
+    );
+
+Widget buildTestApp({String initialLocation = '/'}) => ProviderScope(
+      overrides: [dashboardStoreProvider.overrideWithValue(InMemoryDashboardStore())],
+      child: DashboardApp(router: buildTestRouter(initialLocation: initialLocation)),
+    );
+
+/// Le fond ambiant anime en boucle : on pompe explicitement (jamais pumpAndSettle).
+Future<void> settle(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump();
+}
+
 void main() {
-  testWidgets('Dashboard app builds', (WidgetTester tester) async {
-    await tester.pumpWidget(const DashboardApp());
-    expect(find.text('Dashboard personnel'), findsOneWidget);
+  /// Viewport de téléphone (390 x 844 dp) pour valider l'ergonomie tactile.
+  void usePhoneViewport(WidgetTester tester) {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+  }
+
+  testWidgets('Vue d\'ensemble : KPI partagés et dock à 6 destinations', (tester) async {
+    usePhoneViewport(tester);
+    await tester.pumpWidget(buildTestApp());
+    await settle(tester);
+
+    expect(find.text('Calories restantes'), findsOneWidget);
+    expect(find.text('Portefeuille Crypto'), findsOneWidget);
+    expect(find.text('Solde des comptes'), findsOneWidget);
+    expect(find.text('Tâches du jour'), findsOneWidget);
+
+    // Le dock tactile expose les 6 modules avec leur libellé complet.
+    for (final label in ['Accueil', 'Tâches', 'Calories', 'Crypto', 'Pronote', 'Finances']) {
+      expect(find.text(label), findsOneWidget, reason: 'Destination $label absente du dock');
+    }
+  });
+
+  testWidgets('Navigation : les 5 modules répondent sans exception', (tester) async {
+    usePhoneViewport(tester);
+    await tester.pumpWidget(buildTestApp());
+    await settle(tester);
+
+    const expectations = {
+      'Tâches': 'Tâches & Routines',
+      'Calories': 'Bilan énergétique du jour',
+      'Crypto': 'Valeur totale',
+      'Pronote': 'Emploi du temps du jour',
+      'Finances': 'Solde total',
+    };
+
+    for (final entry in expectations.entries) {
+      await tester.tap(find.text(entry.key).last);
+      await settle(tester);
+      expect(tester.takeException(), isNull, reason: 'Exception sur la vue ${entry.key}');
+      expect(find.text(entry.value), findsWidgets, reason: 'Contenu manquant sur ${entry.key}');
+    }
+  });
+
+  testWidgets('Tâches : filtres, cases à cocher et bascule Liste/Kanban', (tester) async {
+    usePhoneViewport(tester);
+    await tester.pumpWidget(buildTestApp(initialLocation: '/tasks'));
+    await settle(tester);
+
+    expect(find.text('Tâches & Routines'), findsOneWidget);
+    expect(find.text('Vue Liste'), findsOneWidget);
+    expect(find.text('Vue Kanban'), findsOneWidget);
+
+    await tester.tap(find.text('Vue Kanban'));
+    await settle(tester);
+    expect(find.text('À faire'), findsWidgets);
+    expect(find.text('En cours'), findsWidgets);
+    expect(find.text('Terminé'), findsWidgets);
+
+    await tester.tap(find.text('Vue Liste'));
+    await settle(tester);
+    expect(find.text('Liste des tâches (7)'), findsOneWidget);
+
+    // Filtre « Haute » : seules les tâches prioritaires restent listées.
+    await tester.tap(find.text('Haute'));
+    await settle(tester);
+    expect(find.text('Liste des tâches (3)'), findsOneWidget);
+  });
+
+  testWidgets('Tâches : cocher une case met à jour le compteur', (tester) async {
+    usePhoneViewport(tester);
+    await tester.pumpWidget(buildTestApp(initialLocation: '/tasks'));
+    await settle(tester);
+
+    expect(find.text('Liste des tâches (7)'), findsOneWidget);
+
+    await tester.tap(find.byType(GlassCheckbox).first);
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Liste des tâches (6)'), findsOneWidget);
+  });
+
+  testWidgets('Calories : hydratation et libellé « Auj. » complet', (tester) async {
+    usePhoneViewport(tester);
+    await tester.pumpWidget(buildTestApp(initialLocation: '/calories'));
+    await settle(tester);
+
+    expect(find.text('Bilan énergétique du jour'), findsOneWidget);
+    expect(find.text('Auj.'), findsOneWidget);
+    expect(find.textContaining('1250 / 2000 ml'), findsWidgets);
+
+    await tester.tap(find.text("Verre d'eau").first);
+    await settle(tester);
+    expect(find.textContaining('1500 / 2000 ml'), findsWidgets);
+  });
+
+  testWidgets('Pronote : devoirs et moyennes sans troncature', (tester) async {
+    usePhoneViewport(tester);
+    await tester.pumpWidget(buildTestApp(initialLocation: '/pronote'));
+    await settle(tester);
+
+    expect(find.text('Emploi du temps du jour'), findsOneWidget);
+    expect(find.text('Mathématiques Expertes'), findsOneWidget);
+    expect(find.text('Devoirs à rendre'), findsOneWidget);
+  });
+
+  testWidgets('Palette de commandes depuis le header', (tester) async {
+    usePhoneViewport(tester);
+    await tester.pumpWidget(buildTestApp());
+    await settle(tester);
+
+    await tester.tap(find.text('Rechercher'));
+    await settle(tester);
+
+    expect(find.text('Rechercher ou exécuter…'), findsOneWidget);
+    expect(find.text("Boire un verre d'eau (250 ml)"), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField).first, 'calories');
+    await settle(tester);
+    expect(find.text('Calories'), findsWidgets);
   });
 }

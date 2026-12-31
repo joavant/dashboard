@@ -2,8 +2,14 @@ import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
-/// Aide SQLite : unique base de données pour le dashboard (tâches, routines,
-/// calories, finances manuelles).
+import '../state/dashboard_state.dart';
+import '../state/models.dart';
+import '../../features/tasks/models/task.dart';
+import '../../features/calories/models/meal.dart';
+import '../../features/finance/models/bank_account.dart';
+import '../../features/pronote/models/pronote_homework.dart';
+
+/// Base SQLite unique du dashboard (version 2 : 5 modules + préférences).
 class AppDatabase {
   AppDatabase._privateConstructor();
   static final AppDatabase instance = AppDatabase._privateConstructor();
@@ -11,53 +17,210 @@ class AppDatabase {
   static Database? _database;
 
   Future<Database> get database async {
-    if (_database != null) return _database!;
-    _database = await _initDB();
+    _database ??= await _initDB();
     return _database!;
   }
 
   Future<Database> _initDB() async {
     final dir = await getApplicationDocumentsDirectory();
-    final path = join(dir.path, 'dashboard.db');
-    return await openDatabase(
-      path,
-      version: 1,
+    return openDatabase(
+      join(dir.path, 'dashboard.db'),
+      version: 2,
       onCreate: (db, version) async {
-        await db.execute('''
-          CREATE TABLE tasks(
-            id TEXT PRIMARY KEY,
-            title TEXT NOT NULL,
-            status TEXT DEFAULT 'todo',
-            priority TEXT DEFAULT 'medium',
-            due TEXT,
-            created_at TEXT NOT NULL
-          )
-        ''');
-        await db.execute('''
-          CREATE TABLE routines(
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            streak INTEGER DEFAULT 0,
-            last_done TEXT
-          )
-        ''');
-        await db.execute('''
-          CREATE TABLE meals(
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            calories INTEGER NOT NULL,
-            eaten_at TEXT NOT NULL
-          )
-        ''');
-        await db.execute('''
-          CREATE TABLE accounts(
-            id TEXT PRIMARY KEY,
-            name TEXT NOT NULL,
-            balance REAL DEFAULT 0,
-            type TEXT DEFAULT 'bank'
-          )
-        ''');
+        await _createSchema(db);
+        await _seed(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) await _createSchema(db);
       },
     );
+  }
+
+  Future<void> _createSchema(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS tasks(
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, status TEXT DEFAULT 'todo',
+        priority TEXT DEFAULT 'medium', due TEXT, tag TEXT DEFAULT 'Cours',
+        sort_order INTEGER DEFAULT 0, created_at TEXT NOT NULL
+      )''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS routines(
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, streak INTEGER DEFAULT 0, last_done TEXT
+      )''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS meals(
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, calories INTEGER NOT NULL,
+        eaten_at TEXT NOT NULL, type TEXT DEFAULT 'Déjeuner',
+        protein INTEGER DEFAULT 0, carbs INTEGER DEFAULT 0, fat INTEGER DEFAULT 0
+      )''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS accounts(
+        id TEXT PRIMARY KEY, name TEXT NOT NULL, balance REAL DEFAULT 0, type TEXT DEFAULT 'Banque'
+      )''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS transactions(
+        id TEXT PRIMARY KEY, label TEXT NOT NULL, date TEXT NOT NULL,
+        category TEXT NOT NULL, amount REAL NOT NULL
+      )''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS savings_goals(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, current REAL DEFAULT 0, target REAL NOT NULL
+      )''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS crypto_positions(
+        id TEXT PRIMARY KEY, symbol TEXT NOT NULL, name TEXT NOT NULL,
+        price REAL NOT NULL, change24h REAL DEFAULT 0, quantity REAL NOT NULL,
+        cost_basis REAL NOT NULL, history TEXT NOT NULL
+      )''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS pronote_homework(
+        id TEXT PRIMARY KEY, subject TEXT NOT NULL, title TEXT NOT NULL, due_date TEXT NOT NULL, done INTEGER DEFAULT 0
+      )''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS settings(
+        key TEXT PRIMARY KEY, value TEXT NOT NULL
+      )''');
+  }
+
+  Future<void> _seed(Database db) async {
+    final d = defaultDashboardData();
+    final now = DateTime.now().toIso8601String();
+    final batch = db.batch();
+    for (var i = 0; i < d.tasks.length; i++) {
+      final t = d.tasks[i];
+      batch.insert('tasks', {...t.toMap(), 'sort_order': d.tasks.length - i, 'created_at': now});
+    }
+    for (final m in d.meals) {
+      batch.insert('meals', m.toMap());
+    }
+    for (final a in d.accounts) {
+      batch.insert('accounts', a.toMap());
+    }
+    for (final t in d.transactions) {
+      batch.insert('transactions', {'id': t.id, 'label': t.label, 'date': t.date, 'category': t.category, 'amount': t.amount});
+    }
+    for (final g in d.savingsGoals) {
+      batch.insert('savings_goals', {'name': g.name, 'current': g.current, 'target': g.target});
+    }
+    for (final c in d.cryptoPositions) {
+      batch.insert('crypto_positions', {
+        'id': c.id, 'symbol': c.symbol, 'name': c.name, 'price': c.price,
+        'change24h': c.change24h, 'quantity': c.quantity, 'cost_basis': c.costBasis,
+        'history': c.history.join(','),
+      });
+    }
+    for (final h in d.homework) {
+      batch.insert('pronote_homework', {'id': h.id, 'subject': h.subject, 'title': h.title, 'due_date': h.dueDate, 'done': h.done ? 1 : 0});
+    }
+    batch.insert('settings', {'key': 'calorieTarget', 'value': '${d.calorieTarget}'});
+    batch.insert('settings', {'key': 'waterGlasses', 'value': '${d.waterGlasses}'});
+    batch.insert('settings', {'key': 'tasksViewMode', 'value': d.tasksViewMode});
+    await batch.commit(noResult: true);
+  }
+}
+
+/// Persistance SQLite de l'état du dashboard (remplace l'état en mémoire en production).
+class SqliteDashboardStore implements DashboardStore {
+  SqliteDashboardStore({AppDatabase? db}) : _db = db ?? AppDatabase.instance;
+  final AppDatabase _db;
+
+  @override
+  Future<DashboardData> load() async {
+    final db = await _db.database;
+    final settings = {for (final r in await db.query('settings')) r['key'] as String: r['value'] as String};
+    final defaults = defaultDashboardData();
+
+    final taskRows = await db.query('tasks', orderBy: 'sort_order DESC, created_at DESC');
+    final mealRows = await db.query('meals', orderBy: 'eaten_at DESC');
+    final accountRows = await db.query('accounts');
+    final txRows = await db.query('transactions');
+    final goalRows = await db.query('savings_goals', orderBy: 'id ASC');
+    final cryptoRows = await db.query('crypto_positions');
+    final hwRows = await db.query('pronote_homework');
+
+    return DashboardData(
+      tasks: taskRows.map(Task.fromMap).toList(),
+      meals: mealRows.map(MealEntry.fromMap).toList(),
+      calorieTarget: int.tryParse(settings['calorieTarget'] ?? '') ?? defaults.calorieTarget,
+      waterGlasses: int.tryParse(settings['waterGlasses'] ?? '') ?? defaults.waterGlasses,
+      waterGoal: defaults.waterGoal,
+      cryptoPositions: cryptoRows.map((r) => CryptoPosition(
+            id: r['id'] as String,
+            symbol: r['symbol'] as String,
+            name: r['name'] as String,
+            price: (r['price'] as num).toDouble(),
+            change24h: (r['change24h'] as num?)?.toDouble() ?? 0,
+            quantity: (r['quantity'] as num).toDouble(),
+            costBasis: (r['cost_basis'] as num?)?.toDouble() ?? 0,
+            history: ((r['history'] as String?) ?? '').split(',').where((s) => s.isNotEmpty).map(double.parse).toList(),
+          )).toList(),
+      cryptoPeriod: settings['cryptoPeriod'] ?? defaults.cryptoPeriod,
+      accounts: accountRows.map(BankAccount.fromMap).toList(),
+      transactions: txRows.map((r) => FinanceTransaction(
+            id: r['id'] as String,
+            label: r['label'] as String,
+            date: r['date'] as String,
+            category: r['category'] as String,
+            amount: (r['amount'] as num).toDouble(),
+          )).toList(),
+      savingsGoals: goalRows.map((r) => SavingsGoal(
+            name: r['name'] as String,
+            current: (r['current'] as num).toDouble(),
+            target: (r['target'] as num).toDouble(),
+          )).toList(),
+      schedule: defaults.schedule,
+      homework: hwRows.map((r) => PronoteHomework(
+            id: r['id'] as String,
+            subject: r['subject'] as String,
+            title: r['title'] as String,
+            dueDate: r['due_date'] as String,
+            done: (r['done'] as int?) == 1,
+          )).toList(),
+      grades: defaults.grades,
+      tasksViewMode: settings['tasksViewMode'] ?? 'list',
+    );
+  }
+
+  @override
+  Future<void> save(DashboardData d) async {
+    final db = await _db.database;
+    await db.transaction((tx) async {
+      await tx.delete('tasks');
+      await tx.delete('meals');
+      await tx.delete('accounts');
+      await tx.delete('transactions');
+      await tx.delete('savings_goals');
+      await tx.delete('crypto_positions');
+      await tx.delete('pronote_homework');
+      for (var i = 0; i < d.tasks.length; i++) {
+        await tx.insert('tasks', {...d.tasks[i].toMap(), 'sort_order': d.tasks.length - i, 'created_at': DateTime.now().toIso8601String()});
+      }
+      for (final m in d.meals) {
+        await tx.insert('meals', m.toMap());
+      }
+      for (final a in d.accounts) {
+        await tx.insert('accounts', a.toMap());
+      }
+      for (final t in d.transactions) {
+        await tx.insert('transactions', {'id': t.id, 'label': t.label, 'date': t.date, 'category': t.category, 'amount': t.amount});
+      }
+      for (final g in d.savingsGoals) {
+        await tx.insert('savings_goals', {'name': g.name, 'current': g.current, 'target': g.target});
+      }
+      for (final c in d.cryptoPositions) {
+        await tx.insert('crypto_positions', {
+          'id': c.id, 'symbol': c.symbol, 'name': c.name, 'price': c.price,
+          'change24h': c.change24h, 'quantity': c.quantity, 'cost_basis': c.costBasis,
+          'history': c.history.join(','),
+        });
+      }
+      for (final h in d.homework) {
+        await tx.insert('pronote_homework', {'id': h.id, 'subject': h.subject, 'title': h.title, 'due_date': h.dueDate, 'done': h.done ? 1 : 0});
+      }
+      await tx.insert('settings', {'key': 'calorieTarget', 'value': '${d.calorieTarget}'}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.insert('settings', {'key': 'waterGlasses', 'value': '${d.waterGlasses}'}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.insert('settings', {'key': 'cryptoPeriod', 'value': d.cryptoPeriod}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.insert('settings', {'key': 'tasksViewMode', 'value': d.tasksViewMode}, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
   }
 }
