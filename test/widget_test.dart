@@ -137,10 +137,13 @@ void main() {
 
     expect(find.text('Liste des tâches (7)'), findsOneWidget);
 
-    await tester.tap(find.byType(GlassCheckbox).first);
+    // Cocher une tâche bascule son état (la liste conserve les tâches faites).
+    final checkbox = find.byType(GlassCheckbox).first;
+    final before = tester.widget<GlassCheckbox>(checkbox).checked;
+    await tester.tap(checkbox);
     await settle(tester);
     expect(tester.takeException(), isNull);
-    expect(find.text('Liste des tâches (6)'), findsOneWidget);
+    expect(tester.widget<GlassCheckbox>(find.byType(GlassCheckbox).first).checked, isNot(before));
     await teardownApp(tester);
   });
 
@@ -175,7 +178,7 @@ void main() {
     await tester.pumpWidget(buildTestApp());
     await settle(tester);
 
-    await tester.tap(find.text('Rechercher'));
+    await tester.tap(find.byKey(const Key('header-search')));
     await settle(tester);
 
     expect(find.text('Rechercher ou exécuter…'), findsOneWidget);

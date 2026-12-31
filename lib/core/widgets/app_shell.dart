@@ -40,21 +40,11 @@ class AppShell extends StatelessWidget {
                 child: Column(
                   children: [
                     _Header(current: _current),
-                    Expanded(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 220),
-                        switchInCurve: Curves.easeOut,
-                        switchOutCurve: Curves.easeIn,
-                        transitionBuilder: (child, anim) => FadeTransition(
-                          opacity: anim,
-                          child: SlideTransition(
-                            position: Tween<Offset>(begin: const Offset(0, 0.012), end: Offset.zero).animate(anim),
-                            child: child,
-                          ),
-                        ),
-                        child: KeyedSubtree(key: ValueKey<String>(_current), child: child),
-                      ),
-                    ),
+                    // La transition entre modules est assurée par le routeur
+                    // (MaterialPage + FadeForwardsPageTransitionsBuilder) :
+                    // superposer l'ancien et le nouveau sous-tree ici créait
+                    // deux Navigators simultanés (GlobalKey dupliqué).
+                    Expanded(child: child),
                   ],
                 ),
               ),
@@ -122,6 +112,7 @@ class _Header extends StatelessWidget {
                 color: Colors.transparent,
                 borderRadius: BorderRadius.circular(GlassTokens.radiusMd),
                 child: InkWell(
+                  key: const Key('header-search'),
                   borderRadius: BorderRadius.circular(GlassTokens.radiusMd),
                   onTap: () => _openCommandSheet(context),
                   child: Container(
