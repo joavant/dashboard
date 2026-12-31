@@ -38,6 +38,8 @@ jobs:
 
   deploy:
     needs: verify-demo
+    # Le déploiement n'est autorisé que depuis main (protection d'environnement GitHub Pages).
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
