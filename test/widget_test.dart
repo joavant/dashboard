@@ -99,7 +99,8 @@ void main() {
       await tester.tap(find.text(entry.key).last);
       await settle(tester);
       final error = tester.takeException();
-      expect(error, isNull, reason: 'Exception sur la vue ${entry.key} :\n$error');
+      final details = error is FlutterError ? error.toStringDeep() : '$error';
+      expect(error, isNull, reason: 'Exception sur la vue ${entry.key} :\n$details');
       expect(find.text(entry.value), findsWidgets, reason: 'Contenu manquant sur ${entry.key}');
     }
     await teardownApp(tester);
