@@ -84,6 +84,15 @@ void main() {
 
   testWidgets('Navigation : les 5 modules répondent sans exception', (tester) async {
     usePhoneViewport(tester);
+    // Capture des erreurs de rendu (pile complète : widget fautif, contraintes).
+    final captured = <FlutterErrorDetails>[];
+    final previousOnError = FlutterError.onError;
+    FlutterError.onError = (details) {
+      captured.add(details);
+      previousOnError?.call(details);
+    };
+    addTearDown(() => FlutterError.onError = previousOnError);
+
     await tester.pumpWidget(buildTestApp());
     await settle(tester);
 
@@ -99,8 +108,13 @@ void main() {
       await tester.tap(find.text(entry.key).last);
       await settle(tester);
       final error = tester.takeException();
-      final details = error is FlutterError ? error.toStringDeep() : '$error';
-      expect(error, isNull, reason: 'Exception sur la vue ${entry.key} :\n$details');
+      if (error != null) {
+        for (final details in captured) {
+          FlutterError.dumpErrorToConsole(details);
+        }
+        captured.clear();
+      }
+      expect(error, isNull, reason: 'Exception sur la vue ${entry.key} :\n$error');
       expect(find.text(entry.value), findsWidgets, reason: 'Contenu manquant sur ${entry.key}');
     }
     await teardownApp(tester);
