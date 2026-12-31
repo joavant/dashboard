@@ -183,12 +183,13 @@ class _PositionTile extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(position.name, style: Theme.of(context).textTheme.titleSmall),
+                Text(position.name, style: Theme.of(context).textTheme.titleSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
                 const SizedBox(height: 3),
-                Text('${position.quantity} ${position.symbol} · ${Formatters.usd(position.price)}', style: Theme.of(context).textTheme.labelSmall),
+                Text('${position.quantity} ${position.symbol} · ${Formatters.usd(position.price)}', style: Theme.of(context).textTheme.labelSmall, maxLines: 1, overflow: TextOverflow.ellipsis),
               ],
             ),
           ),
+          const SizedBox(width: 8),
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
@@ -202,6 +203,7 @@ class _PositionTile extends StatelessWidget {
             onPressed: () => showToast(context, 'Alerte programmée sur ${position.symbol} (+/- 5%)'),
             icon: const Icon(Icons.notifications_none_rounded, size: 19),
             color: GlassTokens.text2,
+            visualDensity: VisualDensity.compact,
           ),
         ],
       ),

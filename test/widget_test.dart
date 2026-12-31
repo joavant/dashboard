@@ -98,7 +98,8 @@ void main() {
     for (final entry in expectations.entries) {
       await tester.tap(find.text(entry.key).last);
       await settle(tester);
-      expect(tester.takeException(), isNull, reason: 'Exception sur la vue ${entry.key}');
+      final error = tester.takeException();
+      expect(error, isNull, reason: 'Exception sur la vue ${entry.key} :\n$error');
       expect(find.text(entry.value), findsWidgets, reason: 'Contenu manquant sur ${entry.key}');
     }
     await teardownApp(tester);

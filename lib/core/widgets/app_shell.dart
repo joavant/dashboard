@@ -316,14 +316,20 @@ void _openCommandSheet(BuildContext context) {
                 const SizedBox(height: 12),
                 if (results.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Aucun résultat', style: TextStyle(color: GlassTokens.text3))),
                 for (final c in results)
-                  ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                    leading: Icon(c.icon, size: 19, color: GlassTokens.accent),
-                    title: Text(c.label, style: Theme.of(ctx).textTheme.bodyMedium),
-                    onTap: () {
-                      Navigator.pop(ctx);
-                      c.action();
-                    },
+                  // `Material` transparent : le ListTile peint son fond et ses
+                  // effets d'encre sur le Material le plus proche (sinon ils
+                  // seraient masqués par le verre de la feuille).
+                  Material(
+                    type: MaterialType.transparency,
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+                      leading: Icon(c.icon, size: 19, color: GlassTokens.accent),
+                      title: Text(c.label, style: Theme.of(ctx).textTheme.bodyMedium),
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        c.action();
+                      },
+                    ),
                   ),
               ],
             );
