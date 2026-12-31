@@ -44,13 +44,25 @@ Future<void> settle(WidgetTester tester) async {
   await tester.pump();
 }
 
+/// Laisse expirer les temporisations (SnackBar de 2 s) puis détruit l'arbre
+/// pour qu'aucun ticker ne reste pending à la fin du test.
+Future<void> teardownApp(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 3));
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pump();
+}
+
 void main() {
-  /// Viewport de téléphone (390 x 844 dp) pour valider l'ergonomie tactile.
+  /// Viewport de téléphone (390 x 844 dp) + animations désactivées :
+  /// valide l'ergonomie tactile et le chemin « mouvement réduit ».
   void usePhoneViewport(WidgetTester tester) {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
   }
 
   testWidgets('Vue d\'ensemble : KPI partagés et dock à 6 destinations', (tester) async {
@@ -67,6 +79,7 @@ void main() {
     for (final label in ['Accueil', 'Tâches', 'Calories', 'Crypto', 'Pronote', 'Finances']) {
       expect(find.text(label), findsOneWidget, reason: 'Destination $label absente du dock');
     }
+    await teardownApp(tester);
   });
 
   testWidgets('Navigation : les 5 modules répondent sans exception', (tester) async {
@@ -88,6 +101,7 @@ void main() {
       expect(tester.takeException(), isNull, reason: 'Exception sur la vue ${entry.key}');
       expect(find.text(entry.value), findsWidgets, reason: 'Contenu manquant sur ${entry.key}');
     }
+    await teardownApp(tester);
   });
 
   testWidgets('Tâches : filtres, cases à cocher et bascule Liste/Kanban', (tester) async {
@@ -113,6 +127,7 @@ void main() {
     await tester.tap(find.text('Haute'));
     await settle(tester);
     expect(find.text('Liste des tâches (3)'), findsOneWidget);
+    await teardownApp(tester);
   });
 
   testWidgets('Tâches : cocher une case met à jour le compteur', (tester) async {
@@ -126,6 +141,7 @@ void main() {
     await settle(tester);
     expect(tester.takeException(), isNull);
     expect(find.text('Liste des tâches (6)'), findsOneWidget);
+    await teardownApp(tester);
   });
 
   testWidgets('Calories : hydratation et libellé « Auj. » complet', (tester) async {
@@ -140,6 +156,7 @@ void main() {
     await tester.tap(find.text("Verre d'eau").first);
     await settle(tester);
     expect(find.textContaining('1500 / 2000 ml'), findsWidgets);
+    await teardownApp(tester);
   });
 
   testWidgets('Pronote : devoirs et moyennes sans troncature', (tester) async {
@@ -150,6 +167,7 @@ void main() {
     expect(find.text('Emploi du temps du jour'), findsOneWidget);
     expect(find.text('Mathématiques Expertes'), findsOneWidget);
     expect(find.text('Devoirs à rendre'), findsOneWidget);
+    await teardownApp(tester);
   });
 
   testWidgets('Palette de commandes depuis le header', (tester) async {
@@ -166,5 +184,6 @@ void main() {
     await tester.enterText(find.byType(TextField).first, 'calories');
     await settle(tester);
     expect(find.text('Calories'), findsWidgets);
+    await teardownApp(tester);
   });
 }

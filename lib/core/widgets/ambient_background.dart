@@ -26,9 +26,17 @@ class _AmbientBackgroundState extends State<AmbientBackground> with SingleTicker
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context) && _controller.isAnimating) {
-      _controller.stop();
-    } else if (!MediaQuery.disableAnimationsOf(context) && !_controller.isAnimating) {
+    _syncAnimation();
+  }
+
+  /// L'animation tourne uniquement si l'utilisateur ne l'a pas désactivée
+  /// (accessibilité) et si le widget est visible (TickerMode).
+  void _syncAnimation() {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final muted = TickerMode.of(context);
+    if (reduced || muted) {
+      if (_controller.isAnimating) _controller.stop();
+    } else if (!_controller.isAnimating) {
       _controller.repeat();
     }
   }

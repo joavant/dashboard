@@ -48,17 +48,26 @@ jobs:
       - name: Analyze
         id: analyze
         continue-on-error: true
-        run: flutter analyze --no-fatal-infos 2>&1 | tee analyze.txt
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter analyze --no-fatal-infos 2>&1 | tee analyze.txt
 
       - name: Tests
         id: tests
         continue-on-error: true
-        run: flutter test 2>&1 | tee test.txt
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter test 2>&1 | tee test.txt
 
       - name: Build APK (release, signé avec les clés de debug pour CI)
         id: build
         continue-on-error: true
-        run: flutter build apk --release 2>&1 | tee build.txt
+        shell: bash
+        run: |
+          set -o pipefail
+          flutter build apk --release 2>&1 | tee build.txt
 
       # Les rapports sont publiés dans la PR : consultables sans accès aux
       # artefacts du run.
