@@ -98,8 +98,8 @@ class DashboardData {
     required this.schedule,
     required this.homework,
     required this.grades,
-    required this.taskPriorityFilter,
-    required this.taskTagFilter,
+    this.taskPriorityFilter,
+    this.taskTagFilter,
     required this.tasksViewMode,
   });
 

@@ -111,9 +111,16 @@ utilise un thème de lancement noir (`values/styles.xml`, `values-night/styles.x
 
 ## 4. Vérification
 
-- Démo web : harnais jsdom (HTTP server + 3 entry points) — **216/216 contrôles**,
-  0 erreur console (tokens CSS exacts, 6 vues, palette clavier, 6 modales, filtres, Kanban,
-  hydratation, persistance `localStorage`).
+- Démo web : harnais jsdom versionné dans le dépôt — **288/288 contrôles**, 0 erreur console
+  (tokens CSS exacts, icônes vectorielles, 6 vues et leur cohérence, palette ⌘K au clavier,
+  6 modales d'ajout, filtres, Kanban, hydratation, responsive, reduced-motion, quota de
+  stockage, persistance `localStorage`).
+
+  ```bash
+  npm i jsdom@26
+  node tools/verify-demo.js
+  ```
+
 - Application Flutter : parsing syntaxique de tous les fichiers `.dart` validé, revue
   statique des imports/API (aucun SDK Flutter disponible dans l'environnement de build CI
   local : `flutter analyze` / `flutter test` s'exécutent dans GitHub Actions).
