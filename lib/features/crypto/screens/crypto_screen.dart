@@ -119,8 +119,19 @@ class _PortfolioChart extends StatelessWidget {
             '1A' => ['Jan', 'Mars', 'Mai', 'Juil', 'Sept', 'Nov', 'Déc'],
             _ => ['24 Déc', '25 Déc', '26 Déc', '27 Déc', '28 Déc', '29 Déc', '30 Déc'],
           };
-          return Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            for (final l in labels) Text(l, style: const TextStyle(fontSize: 10, color: GlassTokens.text3)),
+          // Chaque libellé partage la largeur disponible : aucun débordement,
+          // quelle que soit la taille de police système.
+          return Row(children: [
+            for (final l in labels)
+              Expanded(
+                child: Text(
+                  l,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 10, color: GlassTokens.text3),
+                ),
+              ),
           ]);
         }),
       ],
