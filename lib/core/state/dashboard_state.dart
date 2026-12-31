@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
+import 'package:intl/number_symbols_data.dart';
 import 'package:uuid/uuid.dart';
 
 import 'models.dart';
@@ -231,11 +233,37 @@ class DashboardController extends StateNotifier<AsyncValue<DashboardData>> {
 }
 
 // --- Formatteurs partagés (fr-FR / USD, chiffres tabulaires) ---
+
+/// Initialise les données de localisation `intl` (dates et symboles numériques).
+///
+/// Les symboles de `fr_FR` ne sont pas chargés par défaut : sans cet appel,
+/// `DateFormat` lève une `LocaleDataException` au premier affichage de date
+/// (en-tête de l'application, historique…). L'initialisation est faite ici pour
+/// être valable dans l'app comme dans les tests.
+void initializeFormatters() {
+  initializeDateFormatting('fr_FR', null);
+  initializeNumberFormatting();
+}
+
 abstract final class Formatters {
-  static final _eur = NumberFormat.currency(locale: 'fr_FR', symbol: '€', decimalDigits: 2);
-  static final _usd = NumberFormat.currency(locale: 'en_US', symbol: '\$', decimalDigits: 2);
-  static final _num = NumberFormat.decimalPattern('fr_FR');
-  static final _date = DateFormat('EEEE d MMMM', 'fr_FR');
+  static bool _localeReady = false;
+
+  static void _ensureLocale() {
+    if (_localeReady) return;
+    _localeReady = true;
+    initializeFormatters();
+  }
+
+  static final _eur = _build(() => NumberFormat.currency(locale: 'fr_FR', symbol: '€', decimalDigits: 2));
+  static final _usd = _build(() => NumberFormat.currency(locale: 'en_US', symbol: '\$', decimalDigits: 2));
+  static final _num = _build(() => NumberFormat.decimalPattern('fr_FR'));
+  static final _date = _build(() => DateFormat('EEEE d MMMM', 'fr_FR'));
+  static final _short = _build(() => DateFormat('d MMM', 'fr_FR'));
+
+  static T _build<T>(T Function() factory) {
+    _ensureLocale();
+    return factory();
+  }
 
   static String eur(double n) => _eur.format(n);
   static String usd(double n) => _usd.format(n);
@@ -248,7 +276,7 @@ abstract final class Formatters {
     return s.substring(0, 1).toUpperCase() + s.substring(1);
   }
   static String shortDate() {
-    final s = DateFormat('d MMM', 'fr_FR').format(DateTime.now()).replaceAll('.', '');
+    final s = _short.format(DateTime.now()).replaceAll('.', '');
     return s.substring(0, 1).toUpperCase() + s.substring(1);
   }
 }

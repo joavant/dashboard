@@ -13,6 +13,8 @@ import 'features/pronote/screens/pronote_screen.dart';
 import 'features/finance/screens/finance_screen.dart';
 
 void main() {
+  // Données de localisation fr_FR (dates & symboles) avant le premier rendu.
+  initializeFormatters();
   runApp(ProviderScope(
     overrides: [dashboardStoreProvider.overrideWithValue(SqliteDashboardStore())],
     child: const DashboardApp(),
