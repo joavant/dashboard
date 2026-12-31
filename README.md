@@ -104,23 +104,36 @@ utilise un thème de lancement noir (`values/styles.xml`, `values-night/styles.x
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable + Android SDK → `flutter analyze`, `flutter test`, APK release en artefact |
-| `.github/workflows/pages.yml` | déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test` (7 tests widgets), APK release en artefact, rapport publié dans la PR |
+| `.github/workflows/pages.yml` | job `verify-demo` (288 contrôles jsdom) puis déploiement de `web-assets/` sur GitHub Pages |
 
 ---
 
 ## 4. Vérification
 
-- Démo web : harnais jsdom versionné dans le dépôt — **288/288 contrôles**, 0 erreur console
-  (tokens CSS exacts, icônes vectorielles, 6 vues et leur cohérence, palette ⌘K au clavier,
-  6 modales d'ajout, filtres, Kanban, hydratation, responsive, reduced-motion, quota de
-  stockage, persistance `localStorage`).
+Tout est exécuté en CI à chaque push et sur chaque pull request :
 
-  ```bash
-  npm i jsdom@26
-  node tools/verify-demo.js
-  ```
+| Contrôle | Résultat |
+|---|---|
+| `flutter analyze` | 0 erreur, 0 warning |
+| `flutter test` | **7/7** tests widgets (viewport 390 × 844) |
+| `flutter build apk --release` | APK généré (≈ 52 Mo) |
+| Harnais jsdom de la démo (`tools/verify-demo.js`) | **288/288** contrôles, 0 erreur console |
 
-- Application Flutter : parsing syntaxique de tous les fichiers `.dart` validé, revue
-  statique des imports/API (aucun SDK Flutter disponible dans l'environnement de build CI
-  local : `flutter analyze` / `flutter test` s'exécutent dans GitHub Actions).
+Le harnais de la démo couvre : tokens CSS exacts, icônes vectorielles distinctes, les 6 vues
+et leur cohérence de données, la palette ⌘K au clavier, les 6 modales d'ajout, les filtres,
+le Kanban, l'hydratation, le responsive, le mode « mouvement réduit », le quota de stockage
+et la persistance `localStorage`.
+
+```bash
+npm i jsdom@26
+node tools/verify-demo.js
+```
+
+En local, l'application se lance et se teste avec :
+
+```bash
+flutter pub get
+flutter run
+flutter test
+```
