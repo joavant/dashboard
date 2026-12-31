@@ -23,7 +23,7 @@ class CaloriesScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    CardHeader(title: 'Bilan énergétique du jour', trailing: Text('Objectif : ${Formatters.num(d.calorieTarget)} kcal', style: Theme.of(context).textTheme.labelSmall)),
+                    CardHeader(title: 'Bilan énergétique du jour', trailing: Text('Objectif : ${Formatters.number(d.calorieTarget)} kcal', style: Theme.of(context).textTheme.labelSmall)),
                     Wrap(
                       spacing: 22,
                       runSpacing: 16,
@@ -43,7 +43,7 @@ class CaloriesScreen extends ConsumerWidget {
                               ),
                             ),
                             Column(mainAxisSize: MainAxisSize.min, children: [
-                              Text(Formatters.num(d.remainingKcal), style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
+                              Text(Formatters.number(d.remainingKcal), style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
                               Text('kcal restantes', style: Theme.of(context).textTheme.labelSmall),
                             ]),
                           ]),
@@ -51,7 +51,7 @@ class CaloriesScreen extends ConsumerWidget {
                         SizedBox(
                           width: 230,
                           child: Column(children: [
-                            MacroRow(label: 'Consommées', value: Formatters.num(d.totalKcal), progress: pct, color: GlassTokens.calories),
+                            MacroRow(label: 'Consommées', value: Formatters.number(d.totalKcal), progress: pct, color: GlassTokens.calories),
                             MacroRow(label: 'Protéines (4 kcal/g)', value: '${d.protein} / 150g', progress: d.protein / 150, color: GlassTokens.finance),
                             MacroRow(label: 'Glucides (4 kcal/g)', value: '${d.carbs} / 220g', progress: d.carbs / 220, color: GlassTokens.calories),
                             MacroRow(label: 'Lipides (9 kcal/g)', value: '${d.fat} / 70g', progress: d.fat / 70, color: GlassTokens.pronote),

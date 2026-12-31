@@ -1,5 +1,3 @@
-import 'dart:core' as core;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -241,7 +239,7 @@ abstract final class Formatters {
 
   static String eur(double n) => _eur.format(n);
   static String usd(double n) => _usd.format(n);
-  static String num(core.num n) => _num.format(n);
+  static String number(num n) => _num.format(n);
   static String signedEur(double n) => '${n > 0 ? '+' : ''}${eur(n)}';
   static String signedUsd(double n) => '${n > 0 ? '+' : ''}${usd(n)}';
   static String pct(double n, [int digits = 2]) => '${n > 0 ? '+' : ''}${n.toStringAsFixed(digits)}%';

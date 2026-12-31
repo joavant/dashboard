@@ -23,8 +23,8 @@ class OverviewScreen extends ConsumerWidget {
           KpiGrid(children: [
             KpiCard(
               icon: ModuleIcon.data('calories'), accent: GlassTokens.calories,
-              title: 'Calories restantes', value: '${Formatters.num(d.remainingKcal)} kcal',
-              subtitle: '${Formatters.num(d.totalKcal)} / ${Formatters.num(d.calorieTarget)} consommées',
+              title: 'Calories restantes', value: '${Formatters.number(d.remainingKcal)} kcal',
+              subtitle: '${Formatters.number(d.totalKcal)} / ${Formatters.number(d.calorieTarget)} consommées',
               onTap: () => context.go('/calories'),
             ),
             KpiCard(
@@ -272,7 +272,7 @@ class _NutritionCard extends StatelessWidget {
               child: const Text('Détail'),
             ),
           ),
-          Text('${Formatters.num(d.totalKcal)} / ${Formatters.num(d.calorieTarget)} kcal',
+          Text('${Formatters.number(d.totalKcal)} / ${Formatters.number(d.calorieTarget)} kcal',
               style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
           const SizedBox(height: 12),
           MacroRow(label: 'Protéines', value: '${d.protein} / 150g', progress: d.protein / 150, color: GlassTokens.finance),
