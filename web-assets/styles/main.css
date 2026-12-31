@@ -582,6 +582,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   }
   .meter > i, .ring .fill { transform: none; }
   .meter > i { transform: scaleX(var(--sx, 1)); }
+  #bg-canvas { display: none; }
 }
 
 noscript .noscript { padding: 40px; text-align: center; color: var(--text-2); }

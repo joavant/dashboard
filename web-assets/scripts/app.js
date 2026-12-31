@@ -27,11 +27,14 @@
   };
 
   // --- Initial / Persistent State ---
+  const STORAGE_KEY = 'liquid_dashboard_data_v2';
   const DEFAULT_STATE = {
     glassMode: 'standard', // 'standard' | 'soft'
     railMode: false,
+    paletteOpen: false,
+    modalOpen: null,
     tasks: [
-      { id: 't1', title: 'Rendre projet d’algorithmique', due: 'Aujourd’hui', prio: 'high', tag: 'Cours', status: 'todo' },
+      { id: 't1', title: 'Rendre projet d\'algorithmique', due: 'Aujourd\'hui', prio: 'high', tag: 'Cours', status: 'todo' },
       { id: 't2', title: 'Réviser interrogation Maths (matrices)', due: 'Demain', prio: 'high', tag: 'Pronote', status: 'todo' },
       { id: 't3', title: 'Préparer batch cooking semaine', due: 'Ce soir', prio: 'medium', tag: 'Perso', status: 'in_progress' },
       { id: 't4', title: 'Analyser rééquilibrage portefeuille BTC/SOL', due: '2 janv.', prio: 'low', tag: 'Crypto', status: 'in_progress' },
@@ -96,7 +99,6 @@
     tasksViewMode: 'list' // 'list' | 'kanban'
   };
 
-  const STORAGE_KEY = 'liquid_dashboard_data_v2';
   let state = loadState();
 
   function loadState() {
@@ -113,7 +115,11 @@
   function saveState() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {}
+    } catch (e) {
+      if (e.name === 'QuotaExceededError') {
+        toast('Espace stockage saturé (localStorage). Vos données sont en mémoire.');
+      }
+    }
   }
 
   // --- Formatters ---
@@ -1380,6 +1386,7 @@
 
   // --- Modals Controller ---
   function openModal(type) {
+    state.modalOpen = type;
     const overlay = document.getElementById('modal-overlay');
     const body = document.getElementById('modal-body');
     if (!overlay || !body) return;
@@ -1668,6 +1675,7 @@
   }
 
   function closeModal() {
+    state.modalOpen = null;
     const overlay = document.getElementById('modal-overlay');
     if (overlay) overlay.classList.remove('open');
   }
@@ -1736,16 +1744,19 @@
     location.hash = '#/' + (v === 'overview' ? '' : v);
   }
 
-  // Keyboard shortcut listener (⌘K, Esc)
+  // Keyboard shortcut listener (⌘K, Esc) — contextuel
   window.addEventListener('keydown', e => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+    // ⌘K only when palette AND modal are closed (context aware)
+    const paletteOpen = document.getElementById('palette-overlay')?.classList.contains('open');
+    const modalOpen = document.getElementById('modal-overlay')?.classList.contains('open');
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' && !paletteOpen && !modalOpen) {
       e.preventDefault();
       openPalette();
       return;
     }
     if (e.key === 'Escape') {
-      closeModal();
-      closePalette();
+      if (paletteOpen) { closePalette(); return; }
+      if (modalOpen) { closeModal(); return; }
     }
   });
 
