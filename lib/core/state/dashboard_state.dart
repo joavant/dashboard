@@ -1,3 +1,5 @@
+import 'dart:core' as core;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -215,7 +217,7 @@ class DashboardController extends StateNotifier<AsyncValue<DashboardData>> {
         final accId = accountId ?? (d.accounts.isEmpty ? null : d.accounts.first.id);
         return d.copyWith(
           transactions: [
-            FinanceTransaction(id: _uuid.v4(), label: label.trim(), date: shortDate(), category: category.trim().isEmpty ? 'Divers' : category.trim(), amount: amount),
+            FinanceTransaction(id: _uuid.v4(), label: label.trim(), date: Formatters.shortDate(), category: category.trim().isEmpty ? 'Divers' : category.trim(), amount: amount),
             ...d.transactions,
           ],
           accounts: [
@@ -239,7 +241,7 @@ abstract final class Formatters {
 
   static String eur(double n) => _eur.format(n);
   static String usd(double n) => _usd.format(n);
-  static String num(num n) => _num.format(n);
+  static String num(core.num n) => _num.format(n);
   static String signedEur(double n) => '${n > 0 ? '+' : ''}${eur(n)}';
   static String signedUsd(double n) => '${n > 0 ? '+' : ''}${usd(n)}';
   static String pct(double n, [int digits = 2]) => '${n > 0 ? '+' : ''}${n.toStringAsFixed(digits)}%';

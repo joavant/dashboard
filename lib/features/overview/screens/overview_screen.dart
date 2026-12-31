@@ -68,11 +68,9 @@ class OverviewScreen extends ConsumerWidget {
 
 /// Dispose deux cartes côte à côte sur grand écran, empilées sans débordement sur mobile.
 class _Pair extends StatelessWidget {
-  const _Pair({required this.left, required this.right, this.leftFlex = 17, this.rightFlex = 10});
+  const _Pair({required this.left, required this.right});
   final Widget left;
   final Widget right;
-  final int leftFlex;
-  final int rightFlex;
 
   @override
   Widget build(BuildContext context) {
@@ -83,9 +81,9 @@ class _Pair extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(flex: leftFlex, child: left),
+        Expanded(flex: 17, child: left),
         const SizedBox(width: 14),
-        Expanded(flex: rightFlex, child: right),
+        Expanded(flex: 10, child: right),
       ],
     );
   }

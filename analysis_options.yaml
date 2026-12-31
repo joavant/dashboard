@@ -13,6 +13,12 @@ analyzer:
   exclude:
     - build/**
     - android/**
+  errors:
+    # Les versions récentes de Flutter marquent `package:flutter/material.dart`
+    # comme déprécié au profit du futur `package:material_ui` (non publié).
+    # On conserve l'import Material tant que l'alternative n'est pas stable :
+    # la dépréciation de la bibliothèque entière n'apporte aucune information utile.
+    deprecated_member_use: ignore
 
 linter:
   # The lint rules applied to this project can be customized in the

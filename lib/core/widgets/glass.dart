@@ -286,7 +286,6 @@ class GlassCheckbox extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      checkbox: true,
       checked: checked,
       label: label,
       child: SizedBox(

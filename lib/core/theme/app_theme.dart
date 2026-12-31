@@ -1,6 +1,5 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 /// Direction artistique Liquid Glass partagée avec la démo web.
 ///
@@ -62,11 +61,12 @@ abstract final class GlassTokens {
         ],
       );
 
-  static BoxShadow get insetHighlight => const BoxShadow(
-        color: edge,
-        offset: Offset(0, 1),
-        blurRadius: 0,
-      );
+  /// Reflet supérieur du verre (inset 0 1px 0 rgba(255,255,255,0.14)).
+  static const BoxShadow insetHighlight = BoxShadow(
+    color: edge,
+    offset: Offset(0, 1),
+    blurRadius: 0,
+  );
 }
 
 /// Thème Material 3 sombre, calibré pour le tactile et la lisibilité.

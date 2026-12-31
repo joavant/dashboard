@@ -43,7 +43,7 @@ class CaloriesScreen extends ConsumerWidget {
                               ),
                             ),
                             Column(mainAxisSize: MainAxisSize.min, children: [
-                              Text('${Formatters.num(d.remainingKcal)}', style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
+                              Text(Formatters.num(d.remainingKcal), style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
                               Text('kcal restantes', style: Theme.of(context).textTheme.labelSmall),
                             ]),
                           ]),

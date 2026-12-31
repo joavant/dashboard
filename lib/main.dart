@@ -44,12 +44,12 @@ final GoRouter _router = GoRouter(
     ShellRoute(
       builder: (context, state, child) => AppShell(location: state.uri.path, child: child),
       routes: [
-        GoRoute(path: '/', builder: (_, __) => const OverviewScreen()),
-        GoRoute(path: '/tasks', builder: (_, __) => const TasksScreen()),
-        GoRoute(path: '/calories', builder: (_, __) => const CaloriesScreen()),
-        GoRoute(path: '/crypto', builder: (_, __) => const CryptoScreen()),
-        GoRoute(path: '/pronote', builder: (_, __) => const PronoteScreen()),
-        GoRoute(path: '/finance', builder: (_, __) => const FinanceScreen()),
+        GoRoute(path: '/', builder: (_, _) => const OverviewScreen()),
+        GoRoute(path: '/tasks', builder: (_, _) => const TasksScreen()),
+        GoRoute(path: '/calories', builder: (_, _) => const CaloriesScreen()),
+        GoRoute(path: '/crypto', builder: (_, _) => const CryptoScreen()),
+        GoRoute(path: '/pronote', builder: (_, _) => const PronoteScreen()),
+        GoRoute(path: '/finance', builder: (_, _) => const FinanceScreen()),
       ],
     ),
   ],
