@@ -75,6 +75,109 @@
   }
   const EVENT_COLORS = ['#A78BFA', '#60A5FA', '#34D399', '#F472B6', '#FBBF24', '#F87171'];
 
+  const MONTHS_FR = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin',
+    'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+
+  /**
+   * Convertit une échéance saisie en langage naturel en date ISO.
+   * Comprend : « aujourd'hui », « demain », « après-demain », « hier »,
+   * « lundi…dimanche », « dans 3 jours », « 12/03 », « 12 mars »,
+   * « 12 mars 2027 » et « 03/12/2027 ».
+   * Renvoie null si l'expression n'est pas comprise.
+   */
+  function parseNaturalDate(text, reference) {
+    const raw = String(text || '').trim().toLowerCase();
+    if (!raw) return null;
+    const base = reference ? new Date(reference.getFullYear(), reference.getMonth(), reference.getDate()) : new Date();
+
+    if (/aujourd|aujoud'hui|now/.test(raw)) return isoDate(base);
+    if (/demain/.test(raw)) return isoDate(addDays(base, 1));
+    if (/après-demain|apres-demain/.test(raw)) return isoDate(addDays(base, 2));
+    if (/\bhier\b/.test(raw)) return isoDate(addDays(base, -1));
+
+    const inDays = /dans\s+(\d{1,3})\s*(jour|jours|semaine|semaines|mois)/.exec(raw);
+    if (inDays) {
+      const n = Number(inDays[1]);
+      const unit = inDays[2];
+      if (unit.startsWith('semaine')) return isoDate(addDays(base, n * 7));
+      if (unit.startsWith('mois')) {
+        const d = new Date(base.getFullYear(), base.getMonth() + n, base.getDate());
+        return isoDate(d);
+      }
+      return isoDate(addDays(base, n));
+    }
+
+    // Jour de la semaine : prochain occurrence (aujourd'hui si le même jour).
+    const weekDays = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+    const dayIndex = weekDays.findIndex(d => raw.includes(d));
+    if (dayIndex >= 0) {
+      const current = base.getDay();
+      let delta = (dayIndex - current + 7) % 7;
+      if (/prochain/.test(raw) && delta === 0) delta = 7;
+      return isoDate(addDays(base, delta));
+    }
+
+    // JJ/MM[/AAAA]
+    const numeric = /(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?/.exec(raw);
+    // JJ mois [AAAA]
+    const textual = new RegExp('(\\d{1,2})\\s+(' + MONTHS_FR.join('|') + ')(?:\\s+(\\d{4}))?').exec(raw);
+
+    if (textual) {
+      const day = Number(textual[1]);
+      const month = MONTHS_FR.indexOf(textual[2]);
+      const year = textual[3] ? Number(textual[3]) : base.getFullYear();
+      const d = new Date(year, month, day);
+      if (!textual[3] && d < base) d.setFullYear(year + 1);
+      return isoDate(d);
+    }
+    if (numeric) {
+      const day = Number(numeric[1]);
+      const month = Number(numeric[2]) - 1;
+      let year = numeric[3] ? Number(numeric[3]) : base.getFullYear();
+      if (numeric[3] && year < 100) year += 2000;
+      const d = new Date(year, month, day);
+      if (!numeric[3] && d < base) d.setFullYear(year + 1);
+      return isoDate(d);
+    }
+    return null;
+  }
+
+  /**
+   * Interprète une saisie libre « quand ? » : date + heure optionnelle.
+   * Exemples : « demain », « demain 14h », « vendredi 18h30 », « dans 3 jours »,
+   * « 12 mars », « 12/03 9h ».
+   */
+  function parseNaturalWhen(text) {
+    const raw = String(text || '').trim().toLowerCase();
+    if (!raw) return null;
+    const timeMatch = /(\d{1,2})\s*(h|heure|heures|:)(\d{2})?/.exec(raw);
+    let time = '';
+    if (timeMatch) {
+      const hour = Math.min(23, Number(timeMatch[1]));
+      const minute = timeMatch[3] ? Math.min(59, Number(timeMatch[3])) : 0;
+      time = String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0');
+    }
+    const datePart = raw
+      .replace(/(\d{1,2})\s*(h|heure|heures|:)(\d{2})?/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+    const date = parseNaturalDate(datePart);
+    if (!date) return null;
+    return { date, time };
+  }
+
+  /** Libellé court d'une échéence en langage naturel. */
+  function naturalDueLabel(iso) {
+    const d = parseISO(iso);
+    if (!d) return '';
+    const base = new Date();
+    const delta = Math.round((d - new Date(base.getFullYear(), base.getMonth(), base.getDate())) / 86400000);
+    if (delta === 0) return 'Aujourd’hui';
+    if (delta === 1) return 'Demain';
+    if (delta === -1) return 'Hier';
+    return shortDayLabel(iso);
+  }
+
   /** Événements de démonstration ancrés sur la date du jour. */
   function defaultEvents() {
     const t = new Date();
@@ -2543,7 +2646,9 @@
           <div><label class="flabel" for="m-task-due">Échéance</label><input class="input" id="m-task-due" placeholder="Demain, 2 janv." value="${escapeHtml(editingTask ? editingTask.due : 'Demain')}"></div>
           <div><label class="flabel" for="m-task-status">Statut</label><select class="input" id="m-task-status"><option value="todo" ${!editingTask || editingTask.status === 'todo' ? 'selected' : ''}>À faire</option><option value="in_progress" ${editingTask && editingTask.status === 'in_progress' ? 'selected' : ''}>En cours</option><option value="done" ${editingTask && editingTask.status === 'done' ? 'selected' : ''}>Terminé</option></select></div>
         </div>
-        <div><label class="flabel" for="m-task-date">Date d'échéance (agenda)</label><input class="input" id="m-task-date" type="date" value="${escapeHtml(editingTask && editingTask.date ? editingTask.date : todayISO())}"></div>
+        <div><label class="flabel" for="m-task-date">Date d'échéance (agenda)</label><input class="input" id="m-task-date" type="date" value="${escapeHtml(editingTask && editingTask.date ? editingTask.date : todayISO())}">
+            <div class="settings-hint">Écrivez aussi « demain », « vendredi », « dans 3 jours » ou « 12 mars » dans l'échéance : la date est calculée automatiquement.</div>
+          </div>
         ${editingTask ? `<div class="card-foot-row" style="margin-top:6px"><span>Tâche créée le ${escapeHtml(editingTask.createdAt || '—')}</span><button class="btn sm ghost" data-act="del-task" data-id="${escapeHtml(editingTask.id)}" type="button">${ICONS.trash} Supprimer</button></div>` : ''}`,
       meal: `
         <div><label class="flabel" for="m-meal-name">Description de l'aliment</label><input class="input" id="m-meal-name" placeholder="Ex: Riz basmati & blanc de dinde" autofocus></div>
@@ -2591,6 +2696,11 @@
         <p style="font-size:12px;color:var(--text-3);margin:12px 0 0;line-height:1.55">Les identifiants ne quittent votre navigateur que pour votre établissement. Les serveurs Pronote refusant les appels inter-origines, renseignez ici un proxy local (<code>node tools/pronote-proxy.mjs</code>) pour activer la connexion depuis le navigateur.</p>`,
       event: `
         <div><label class="flabel" for="m-ev-title">Titre de l'événement</label><input class="input" id="m-ev-title" placeholder="Ex: Réunion de suivi" value="${escapeHtml(editingEvent ? editingEvent.title : '')}" autofocus></div>
+        <div>
+          <label class="flabel" for="m-ev-when">Quand ?</label>
+          <input class="input" id="m-ev-when" placeholder="demain 14h, vendredi, dans 3 jours, 12 mars…" value="">
+          <div class="settings-hint">Saisissez une date en langage naturel : elle remplit le calendrier et l'horaire ci-dessous.</div>
+        </div>
         <div class="frow">
           <div><label class="flabel" for="m-ev-date">Date</label><input class="input" id="m-ev-date" type="date" value="${escapeHtml(editingEvent ? editingEvent.date : agendaSelected)}"></div>
           <div><label class="flabel" for="m-ev-start">Début</label><input class="input" id="m-ev-start" type="time" value="${escapeHtml(editingEvent ? (editingEvent.start || '') : '09:00')}"></div>
@@ -2709,6 +2819,38 @@
 
     document.getElementById('modal-submit').onclick = () => submitModal(type);
 
+    // Saisie en langage naturel : « demain 14h », « vendredi », « dans 3 jours »…
+    const whenInput = document.getElementById('m-ev-when');
+    if (whenInput) {
+      whenInput.addEventListener('input', () => {
+        const parsed = parseNaturalWhen(whenInput.value);
+        if (!parsed) return;
+        const dateField = document.getElementById('m-ev-date');
+        const startField = document.getElementById('m-ev-start');
+        const endField = document.getElementById('m-ev-end');
+        if (dateField) dateField.value = parsed.date;
+        if (parsed.time && startField) startField.value = parsed.time;
+        if (parsed.time && endField) {
+          const parts = parsed.time.split(':').map(Number);
+          endField.value = String((parts[0] + 1) % 24).padStart(2, '0') + ':' + String(parts[1]).padStart(2, '0');
+        }
+      });
+    }
+
+    // La saisie libre de l'échéance peut aussi fixer la date de l'agenda.
+    const dueInput = document.getElementById('m-task-due');
+    if (dueInput) {
+      dueInput.addEventListener('input', () => {
+        const parsed = parseNaturalDate(dueInput.value);
+        const dateField = document.getElementById('m-task-date');
+        if (parsed && dateField && !dateField.dataset.touched) dateField.value = parsed;
+      });
+      dueInput.addEventListener('change', () => {
+        const dateField = document.getElementById('m-task-date');
+        if (dateField) dateField.dataset.touched = '1';
+      });
+    }
+
     const picker = document.getElementById('m-ev-color-picker');
     if (picker) {
       picker.addEventListener('click', e => {
@@ -2735,7 +2877,7 @@
         existing.prio = val('m-task-prio');
         existing.tag = (val('m-task-tag') || '').trim() || 'Général';
         existing.due = (val('m-task-due') || '').trim() || 'Aujourd’hui';
-        existing.date = (val('m-task-date') || '').trim() || todayISO();
+        existing.date = (val('m-task-date') || '').trim() || parseNaturalDate(existing.due) || todayISO();
         existing.status = val('m-task-status') || existing.status;
         toast('Tâche mise à jour');
       } else {
@@ -2745,7 +2887,7 @@
           prio: val('m-task-prio'),
           tag: (val('m-task-tag') || '').trim() || 'Général',
           due: (val('m-task-due') || '').trim() || 'Aujourd’hui',
-          date: (val('m-task-date') || '').trim() || todayISO(),
+          date: (val('m-task-date') || '').trim() || parseNaturalDate(val('m-task-due')) || todayISO(),
           status: 'todo',
           createdAt: new Date().toLocaleDateString('fr-FR')
         });
@@ -2753,7 +2895,8 @@
       }
     } else if (type === 'event') {
       const title = (val('m-ev-title') || '').trim();
-      const date = (val('m-ev-date') || '').trim() || agendaSelected;
+      const when = parseNaturalWhen(val('m-ev-when'));
+      const date = (val('m-ev-date') || '').trim() || (when && when.date) || agendaSelected;
       if (!title) return focusInvalid('m-ev-title');
       const payload = state.modalPayload;
       const existing = payload && payload.id ? (state.events || []).find(e => e.id === payload.id) : null;
@@ -2761,7 +2904,7 @@
       if (existing) {
         existing.title = title;
         existing.date = date;
-        existing.start = (val('m-ev-start') || '').trim();
+        existing.start = (val('m-ev-start') || '').trim() || (when ? when.time : '');
         existing.end = (val('m-ev-end') || '').trim();
         existing.place = (val('m-ev-place') || '').trim();
         existing.note = (val('m-ev-note') || '').trim();
@@ -2772,7 +2915,7 @@
         state.events.push({
           id: 'ev_' + Date.now(),
           title, date,
-          start: (val('m-ev-start') || '').trim(),
+          start: (val('m-ev-start') || '').trim() || (when ? when.time : ''),
           end: (val('m-ev-end') || '').trim(),
           place: (val('m-ev-place') || '').trim(),
           note: (val('m-ev-note') || '').trim(),
@@ -3272,6 +3415,8 @@
     getView: () => currentView,
     buildICS,
     parseICS,
+    parseNaturalDate,
+    parseNaturalWhen,
     exportCalendarICS,
     exportTransactionsCSV,
     exportTasksCSV

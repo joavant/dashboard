@@ -416,6 +416,40 @@ async function main() {
       doc.querySelector('#palette-results').textContent.slice(0, 120));
     key(win, 'Escape');
 
+    // --- Saisie en langage naturel ---
+    const isoOf = offset => {
+      const d = new Date();
+      d.setDate(d.getDate() + offset);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    };
+    ok(tag + 'natural date: today', win.__dashboard.parseNaturalDate('aujourd\'hui') === isoOf(0),
+      win.__dashboard.parseNaturalDate('aujourd\'hui'));
+    ok(tag + 'natural date: tomorrow', win.__dashboard.parseNaturalDate('demain') === isoOf(1),
+      win.__dashboard.parseNaturalDate('demain'));
+    ok(tag + 'natural date: in 3 days', win.__dashboard.parseNaturalDate('dans 3 jours') === isoOf(3),
+      win.__dashboard.parseNaturalDate('dans 3 jours'));
+    ok(tag + 'natural date: textual month',
+      /^\d{4}-\d{2}-12$/.test(win.__dashboard.parseNaturalDate('12 mars') || ''),
+      win.__dashboard.parseNaturalDate('12 mars'));
+    ok(tag + 'natural date: numeric', /^\d{4}-\d{2}-12$/.test(win.__dashboard.parseNaturalDate('12/03') || ''),
+      win.__dashboard.parseNaturalDate('12/03'));
+    ok(tag + 'natural date: unknown returns null', win.__dashboard.parseNaturalDate('quand je veux') === null,
+      String(win.__dashboard.parseNaturalDate('quand je veux')));
+    const when = win.__dashboard.parseNaturalWhen('demain 14h30');
+    ok(tag + 'natural when: date and time', when && when.time === '14:30' && when.date === isoOf(1),
+      JSON.stringify(when));
+
+    // Le champ « quand ? » remplit le formulaire d'événement.
+    await goto(win, doc, '#/agenda');
+    click(win, doc.querySelector('#view-root [data-act="agenda-new"]'));
+    setVal(win, doc.getElementById('m-ev-when'), 'demain 14h');
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'natural when fills the date field', doc.getElementById('m-ev-date').value === isoOf(1),
+      doc.getElementById('m-ev-date').value);
+    ok(tag + 'natural when fills the start time', doc.getElementById('m-ev-start').value === '14:00',
+      doc.getElementById('m-ev-start').value);
+    click(win, doc.querySelector('#modal-overlay [data-act="close-modal"]'));
+
     // --- Format iCalendar (.ics) : aller-retour export/import ---
     const ics = win.__dashboard.buildICS();
     ok(tag + 'ICS starts with VCALENDAR', ics.startsWith('BEGIN:VCALENDAR'));

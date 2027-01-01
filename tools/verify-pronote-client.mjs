@@ -70,6 +70,36 @@ import zlib from 'node:zlib';
 
 const inflateRaw = (buffer) => zlib.inflateRawSync(Buffer.from(buffer));
 
+/**
+ * Déchiffrement RSA PKCS#1 v1.5 implemented avec BigInt.
+ *
+ * `crypto.privateDecrypt` refuse le remplissage PKCS#1 v1.5 depuis Node 20.19
+ * (CVE-2023-46809) : le déchiffrement est donc fait à la main, comme le fait
+ * déjà le client du navigateur.
+ */
+function rsaPrivateDecrypt(key, ciphertext) {
+  const jwk = key.export({ format: 'jwk' });
+  const modulus = BigInt('0x' + Buffer.from(jwk.n, 'base64url').toString('hex'));
+  const exponent = BigInt('0x' + Buffer.from(jwk.d, 'base64url').toString('hex'));
+  const bytes = Buffer.from(ciphertext);
+  const base = BigInt('0x' + bytes.toString('hex'));
+  let result = 1n;
+  let value = base % modulus;
+  let power = exponent;
+  while (power > 0n) {
+    if (power & 1n) result = (result * value) % modulus;
+    value = (value * value) % modulus;
+    power >>= 1n;
+  }
+  const size = Math.ceil(Buffer.from(jwk.n, 'base64url').length);
+  const plain = Buffer.from(result.toString(16).padStart(size * 2, '0'), 'hex');
+  // Dépose le format PKCS#1 v1.5 : 0x00 0x02 <octets aléatoires> 0x00 <message>
+  if (plain[0] !== 0x00 || plain[1] !== 0x02) throw new Error('En-tête PKCS#1 v1.5 invalide.');
+  const separator = plain.indexOf(0x00, 2);
+  if (separator < 0) throw new Error('Séparateur PKCS#1 v1.5 introuvable.');
+  return plain.subarray(separator + 1);
+}
+
 async function main() {
   // --- Clé RSA de l'établissement (le client l'envoie dans « Uuid ») -----
   const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 });
@@ -147,10 +177,7 @@ async function main() {
     if (name === 'FonctionParametres') {
       // Le client transmet l'IV de session, chiffré avec la clé RSA.
       const uuid = Buffer.from(String(data.Uuid || ''), 'base64');
-      state.aesIV = crypto.privateDecrypt(
-        { key: privateKey, padding: crypto.constants.RSA_PKCS1_PADDING },
-        uuid,
-      );
+      state.aesIV = rsaPrivateDecrypt(privateKey, uuid);
       return {
         donneesSec: undefined,
         ...encryptResponse({

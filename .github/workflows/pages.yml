@@ -30,8 +30,8 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Install jsdom
-        run: npm i jsdom@26
+      - name: Install dependencies
+        run: npm ci || npm i
 
       - name: Verify the Liquid Glass demo
         run: node tools/verify-demo.js
