@@ -229,6 +229,19 @@ class DashboardController extends StateNotifier<AsyncValue<DashboardData>> {
 
   Future<void> addSavingsGoal({required String name, required double current, required double target}) =>
       _update((d) => d.copyWith(savingsGoals: [...d.savingsGoals, SavingsGoal(name: name.trim(), current: current, target: target)]));
+
+  /// Applique les données synchronisées depuis Pronote (devoirs, emploi du
+  /// temps, moyennes). Les champs non fournis sont conservés.
+  Future<void> applyPronoteData({
+    List<PronoteHomework>? homework,
+    List<ScheduleSlot>? schedule,
+    List<PronoteGrade>? grades,
+  }) =>
+      _update((d) => d.copyWith(
+            homework: homework ?? d.homework,
+            schedule: schedule ?? d.schedule,
+            grades: grades ?? d.grades,
+          ));
 }
 
 // --- Formatteurs partagés (fr-FR / USD, chiffres tabulaires) ---
