@@ -362,13 +362,51 @@ class PronoteSession {
   static Map<String, dynamic> parseStart(String html) {
     final cleaned = html.replaceAll(' ', '').replaceAll('\n', '').replaceAll('\r', '');
     final from = cleaned.indexOf('Start(');
-    var to = cleaned.indexOf(')}catch');
-    if (to < 0) to = cleaned.indexOf('})catch');
-    if (from < 0 || to < 0 || to <= from) {
+    if (from < 0) {
       throw PronoteException('Session Pronote introuvable dans la page.',
           kind: PronoteErrorKind.pageUnavailable);
     }
-    final raw = cleaned.substring(from + 'Start('.length, to);
+    final start = from + 'Start('.length;
+    // La page Pronote appelle `Start({...})` dans un bloc `try { … } catch`.
+    // On parcourt les accolades (en ignorant le contenu des chaînes) pour
+    // trouver la fin exacte de l'objet, quelle que soit la variante de la
+    // page servie par l'établissement.
+    var depth = 0;
+    var inString = false;
+    var quote = '';
+    var end = cleaned.length;
+    var index = start;
+    for (; index < cleaned.length; index++) {
+      final char = cleaned[index];
+      if (inString) {
+        if (char == r'\') {
+          index++;
+          continue;
+        }
+        if (char == quote) inString = false;
+        continue;
+      }
+      if (char == '"' || char == "'") {
+        inString = true;
+        quote = char;
+        continue;
+      }
+      if (char == '{' || char == '[') {
+        depth++;
+      } else if (char == '}' || char == ']') {
+        depth--;
+        if (depth == 0) {
+          index++;
+          break;
+        }
+      }
+    }
+    end = index;
+    if (end <= start) {
+      throw PronoteException('Session Pronote introuvable dans la page.',
+          kind: PronoteErrorKind.pageUnavailable);
+    }
+    final raw = cleaned.substring(start, end);
     final normalized = raw
         .replaceAllMapped(
           RegExp("(['\"])?([a-zA-Z0-9_]+)(['\"])?\\s*:"),
@@ -429,8 +467,14 @@ class PronoteSession {
   }) async {
     final props = properties;
     order += 1;
+    // Le protocole compte les échanges : l'ordre est incrémenté à chaque
+    // requête *et* à chaque réponse (1, 3, 5, …). La toute première requête
+    // de la session utilise un vecteur d'initialisation nul (ordre == 1),
+    // pour le numéro d'ordre comme pour la charge utile.
+    final useEmptyIv = order == 1;
+    final requestIv = useEmptyIv ? const <int>[] : aesIV;
     final orderValue = PronoteCrypto.hex(
-      PronoteCrypto.aesEncrypt(aesKey, order == 1 ? const [] : aesIV, PronoteCrypto.utf8Bytes('$order')),
+      PronoteCrypto.aesEncrypt(aesKey, requestIv, PronoteCrypto.utf8Bytes('$order')),
     );
     final url = Uri.parse('$baseUrl/appelfonction/${accountKind.id}/$sessionId/$orderValue');
 
@@ -454,7 +498,7 @@ class PronoteSession {
       final bytes = skipCompression
           ? PronoteCrypto.utf8Bytes(secure)
           : PronoteCrypto.unhex(secure);
-      secure = PronoteCrypto.hex(PronoteCrypto.aesEncrypt(aesKey, aesIV, bytes));
+      secure = PronoteCrypto.hex(PronoteCrypto.aesEncrypt(aesKey, requestIv, bytes));
     }
 
     final http.Response response;

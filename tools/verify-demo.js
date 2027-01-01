@@ -69,6 +69,27 @@ async function loadPage(port, entry, opts = {}) {
             })
           };
         }
+        if (target.indexOf('open-meteo') >= 0 && target.indexOf('geocoding') < 0) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({
+              current: { temperature_2m: 21.4, apparent_temperature: 20.1, weather_code: 61, wind_speed_10m: 14 },
+              daily: { temperature_2m_max: [24.2], temperature_2m_min: [13.1] }
+            })
+          };
+        }
+        if (target.indexOf('geocoding') >= 0) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({ results: [{ name: 'Testville', latitude: 48.85, longitude: 2.35 }] })
+          };
+        }
+        if (target.indexOf('frankfurter') >= 0) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({ rates: { USD: 1.1, GBP: 0.85, JPY: 165, CHF: 0.95, CAD: 1.5 } })
+          };
+        }
         return { ok: false, status: 0, text: async () => '', json: async () => ({}) };
       };
       if (opts.offline) {
@@ -129,10 +150,10 @@ async function main() {
     ok(tag + 'no load/console errors', errors.length === 0, errors.join(' | '));
     ok(tag + 'THREE and GSAP loaded locally', !!win.THREE && !!win.gsap);
     const navIcons = doc.querySelectorAll('.sidebar nav [data-view] .icon');
-    ok(tag + 'all 6 sidebar nav items have vector icons', navIcons.length === 6);
+    ok(tag + 'all 7 sidebar nav items have vector icons', navIcons.length === 7, 'icons=' + navIcons.length);
     ok(tag + 'no uniform .dot bullets in sidebar', doc.querySelectorAll('.sidebar .dot').length === 0);
     const dockLabels = [...doc.querySelectorAll('.dock .nav-item span')].map(s => s.textContent);
-    ok(tag + 'full dock labels (no Cal/Fin truncation)', dockLabels.join(',') === 'Accueil,Tâches,Calories,Crypto,Pronote,Finances', dockLabels.join(','));
+    ok(tag + 'full dock labels (no Cal/Fin truncation)', dockLabels.join(',') === 'Accueil,Agenda,Tâches,Calories,Crypto,Pronote,Finances', dockLabels.join(','));
 
     // CSS exact spec
     const css = fs.readFileSync(path.join(ROOT, entry.startsWith('web-assets') ? 'web-assets/styles/main.css' : 'web-assets/styles/main.css'), 'utf8');
@@ -143,7 +164,7 @@ async function main() {
     ok(tag + 'no text-overflow ellipsis on grade subject', !/grade-bar[^{]*\{[^}]*text-overflow/.test(css) && !/text-overflow:\s*ellipsis/.test(css));
 
     // Views
-    const views = ['', 'tasks', 'calories', 'crypto', 'pronote', 'finance'];
+    const views = ['', 'tasks', 'calories', 'crypto', 'pronote', 'finance', 'agenda'];
     for (const v of views) {
       await goto(win, doc, '#/' + v);
       const cards = doc.querySelectorAll('#view-root .card, #view-root .kcol').length;
@@ -274,6 +295,166 @@ async function main() {
     ok(tag + 'crypto live badge displayed', doc.querySelector('#view-root').textContent.includes('Prix en direct'));
     ok(tag + 'crypto refresh button present', !!doc.querySelector('#view-root [data-act="refresh-crypto"]'));
     ok(tag + 'crypto live status persisted', !!liveState.cryptoLive && liveState.cryptoLive.source === 'coingecko');
+
+    // --- Météo en direct (Open-Meteo) ---
+    await goto(win, doc, '#/');
+    const wState = win.__dashboard.getState();
+    ok(tag + 'weather card rendered', doc.querySelector('#view-root').textContent.includes('Météo ·'));
+    ok(tag + 'live weather applied', wState.weather.temp === 21 && wState.weather.source === 'open-meteo', 'temp=' + wState.weather.temp);
+    ok(tag + 'weather description translated', wState.weather.desc === 'Pluie faible', wState.weather.desc);
+    ok(tag + 'weather live badge displayed', doc.querySelector('#view-root').textContent.includes('Météo en direct'));
+
+    // --- Taux de change en direct + convertisseur ---
+    await goto(win, doc, '#/finance');
+    const fxState = win.__dashboard.getState();
+    ok(tag + 'live fx rates applied', fxState.fx.rates && fxState.fx.rates.USD === 1.1 && fxState.fx.source === 'frankfurter', JSON.stringify(fxState.fx.rates));
+    ok(tag + 'fx converter card rendered', !!doc.getElementById('fx-amount') && !!doc.getElementById('fx-target'));
+    ok(tag + 'fx converter shows a converted amount', /110/.test(doc.getElementById('fx-result').textContent), doc.getElementById('fx-result').textContent);
+    setVal(win, doc.getElementById('fx-amount'), '10');
+    ok(tag + 'fx converter reacts to input', /11/.test(doc.getElementById('fx-result').textContent), doc.getElementById('fx-result').textContent);
+
+    // --- Minuteur de concentration ---
+    await goto(win, doc, '#/');
+    ok(tag + 'focus timer rendered', !!doc.getElementById('focus-clock') && /\d+:\d\d/.test(doc.getElementById('focus-clock').textContent));
+    click(win, doc.querySelector('#view-root [data-act="focus-toggle"]'));
+    ok(tag + 'focus timer starts', win.__dashboard.getState().focus.running === true);
+    click(win, doc.querySelector('#view-root [data-act="focus-reset"]'));
+    const focusState = win.__dashboard.getState().focus;
+    ok(tag + 'focus timer resets', focusState.running === false && focusState.remaining === (win.__dashboard.getState().settings.focusMinutes * 60));
+
+    // --- Réglages ---
+    await goto(win, doc, '#/');
+    click(win, doc.getElementById('settings-btn'));
+    ok(tag + 'settings modal opens', doc.getElementById('modal-overlay').classList.contains('open'));
+    ok(tag + 'settings modal exposes live toggles',
+      !!doc.getElementById('m-set-crypto') && !!doc.getElementById('m-set-weather') &&
+      !!doc.getElementById('m-set-fx') && !!doc.getElementById('m-set-notif'));
+    ok(tag + 'settings modal exposes city & proxy',
+      !!doc.getElementById('m-set-city') && !!doc.getElementById('m-set-proxy'));
+    ok(tag + 'settings modal exposes backup actions',
+      !!doc.querySelector('#modal-overlay [data-act="export-data"]') &&
+      !!doc.querySelector('#modal-overlay [data-act="import-data"]') &&
+      !!doc.querySelector('#modal-overlay [data-act="reset-data"]'));
+    setVal(win, doc.getElementById('m-set-focus'), '30');
+    click(win, doc.getElementById('modal-submit'));
+    await new Promise(r => setTimeout(r, 80));
+    ok(tag + 'settings applied', win.__dashboard.getState().settings.focusMinutes === 30);
+    ok(tag + 'settings modal closes', !doc.getElementById('modal-overlay').classList.contains('open'));
+
+    // --- Édition d'une tâche ---
+    await goto(win, doc, '#/tasks');
+    const editTarget = win.__dashboard.getState().tasks[0];
+    click(win, doc.querySelector('#view-root [data-act="edit-task"]'));
+    ok(tag + 'task edit modal opens', doc.getElementById('modal-overlay').classList.contains('open'));
+    ok(tag + 'task edit modal prefills the title', doc.getElementById('m-task-title').value === editTarget.title, doc.getElementById('m-task-title').value);
+    setVal(win, doc.getElementById('m-task-title'), 'Tâche modifiée par le harnais');
+    click(win, doc.getElementById('modal-submit'));
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'task edit updates the task',
+      win.__dashboard.getState().tasks.find(t => t.id === editTarget.id).title === 'Tâche modifiée par le harnais');
+
+    // --- Agenda / calendrier ---
+    await goto(win, doc, '#/agenda');
+    ok(tag + 'agenda view renders the month grid', doc.querySelectorAll('#view-root .cal-cell').length === 42,
+      'cells=' + doc.querySelectorAll('#view-root .cal-cell').length);
+    ok(tag + 'agenda shows the seven weekday headers', doc.querySelectorAll('#view-root .cal-head').length === 7);
+    ok(tag + 'agenda lists the seeded events', doc.querySelectorAll('#view-root [data-act="edit-event"]').length >= 1);
+    ok(tag + 'agenda highlights today', doc.querySelectorAll('#view-root .cal-cell.today').length === 1);
+    ok(tag + 'agenda offers the .ics export', !!doc.querySelector('#view-root [data-act="export-ics"]'));
+    const monthBefore = doc.querySelector('#view-root .agenda-month').textContent.trim();
+    click(win, doc.querySelector('#view-root [data-act="agenda-next"]'));
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'agenda month navigation works', doc.querySelector('#view-root .agenda-month').textContent.trim() !== monthBefore,
+      monthBefore + ' -> ' + doc.querySelector('#view-root .agenda-month').textContent.trim());
+    click(win, doc.querySelector('#view-root [data-act="agenda-today"]'));
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'agenda today button restores the month', doc.querySelector('#view-root .agenda-month').textContent.trim() === monthBefore);
+    click(win, doc.querySelector('#view-root [data-act="agenda-new"]'));
+    ok(tag + 'event modal opens', doc.getElementById('modal-overlay').classList.contains('open'));
+    ok(tag + 'event modal exposes date & time fields',
+      !!doc.getElementById('m-ev-date') && !!doc.getElementById('m-ev-start') && !!doc.getElementById('m-ev-end'));
+    setVal(win, doc.getElementById('m-ev-title'), 'Événement vérifié');
+    click(win, doc.getElementById('modal-submit'));
+    await new Promise(r => setTimeout(r, 80));
+    ok(tag + 'event created', win.__dashboard.getState().events.some(e => e.title === 'Événement vérifié'));
+    ok(tag + 'event modal closes after submit', !doc.getElementById('modal-overlay').classList.contains('open'));
+
+    // --- Budget & analyses financières ---
+    await goto(win, doc, '#/finance');
+    ok(tag + 'budget card rendered', doc.querySelector('#view-root').textContent.includes('Suivi du budget'));
+    ok(tag + 'budget projection rendered', doc.querySelector('#view-root').textContent.includes('Projection fin de mois'));
+    ok(tag + 'savings rate rendered', doc.querySelector('#view-root').textContent.includes('Taux d\'épargne'));
+    ok(tag + 'crypto allocation card rendered', (await goto(win, doc, '#/crypto')) && doc.querySelector('#view-root').textContent.includes('Allocation du portefeuille'));
+    ok(tag + 'crypto performance card rendered', doc.querySelector('#view-root').textContent.includes('Performance par actif'));
+
+    // --- Analyses Calories / Tâches ---
+    ok(tag + 'macro donut rendered', (await goto(win, doc, '#/calories')) && doc.querySelector('#view-root').textContent.includes('Répartition des macronutriments'));
+    ok(tag + 'nutrition advice rendered', doc.querySelector('#view-root').textContent.includes('Conseil nutrition'));
+    ok(tag + 'task productivity card rendered', (await goto(win, doc, '#/tasks')) && doc.querySelector('#view-root').textContent.includes('Productivité'));
+    ok(tag + 'task load by category rendered', doc.querySelector('#view-root').textContent.includes('Charge par catégorie'));
+    ok(tag + 'task deadlines card rendered', doc.querySelector('#view-root').textContent.includes('Échéances (7 jours)'));
+
+    // --- Interopérabilité ---
+    await goto(win, doc, '#/');
+    click(win, doc.getElementById('settings-btn'));
+    ok(tag + 'settings exposes .ics import', !!doc.querySelector('#modal-overlay [data-act="import-ics"]'));
+    ok(tag + 'settings exposes .ics export', !!doc.querySelector('#modal-overlay [data-act="export-ics"]'));
+    ok(tag + 'settings exposes CSV exports',
+      !!doc.querySelector('#modal-overlay [data-act="export-tx-csv"]') &&
+      !!doc.querySelector('#modal-overlay [data-act="export-tasks-csv"]'));
+    ok(tag + 'settings exposes the monthly budget', !!doc.getElementById('m-set-budget'));
+    setVal(win, doc.getElementById('m-set-budget'), '900');
+    click(win, doc.getElementById('modal-submit'));
+    await new Promise(r => setTimeout(r, 80));
+    ok(tag + 'monthly budget applied', win.__dashboard.getState().settings.monthlyBudget === 900);
+
+    // --- Recherche globale (palette) sur les événements ---
+    click(win, doc.getElementById('open-palette-btn'));
+    setVal(win, doc.getElementById('palette-input'), 'réunion');
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'palette finds calendar events', doc.querySelector('#palette-results').textContent.includes('Réunion de suivi'),
+      doc.querySelector('#palette-results').textContent.slice(0, 120));
+    key(win, 'Escape');
+
+    // --- Format iCalendar (.ics) : aller-retour export/import ---
+    const ics = win.__dashboard.buildICS();
+    ok(tag + 'ICS starts with VCALENDAR', ics.startsWith('BEGIN:VCALENDAR'));
+    ok(tag + 'ICS ends with VCALENDAR', ics.trim().endsWith('END:VCALENDAR'));
+    ok(tag + 'ICS contains a VEVENT', ics.includes('BEGIN:VEVENT') && ics.includes('END:VEVENT'));
+    ok(tag + 'ICS contains DTSTART stamps', /DTSTART:\d{8}T\d{6}/.test(ics), ics.slice(0, 200));
+    const parsedICS = win.__dashboard.parseICS(ics);
+    ok(tag + 'ICS round-trips every event',
+      parsedICS.length === win.__dashboard.getState().events.length,
+      'parsed=' + parsedICS.length + ' state=' + win.__dashboard.getState().events.length);
+    ok(tag + 'ICS round-trip keeps titles & dates',
+      parsedICS.length > 0 &&
+      parsedICS[0].title === win.__dashboard.getState().events[0].title &&
+      parsedICS[0].date === win.__dashboard.getState().events[0].date,
+      JSON.stringify(parsedICS[0]));
+
+    // --- PWA (application web installable) ---
+    const manifestLink = doc.querySelector('link[rel="manifest"]');
+    ok(tag + 'manifest linked', !!manifestLink);
+    ok(tag + 'favicon linked', !!doc.querySelector('link[rel="icon"]'));
+    ok(tag + 'apple touch icon linked', !!doc.querySelector('link[rel="apple-touch-icon"]'));
+    ok(tag + 'theme color declared', !!doc.querySelector('meta[name="theme-color"]'));
+    ok(tag + 'manifest file exists', fs.existsSync(path.join(ROOT, 'web-assets/manifest.webmanifest')));
+    ok(tag + 'root manifest exists', fs.existsSync(path.join(ROOT, 'manifest.webmanifest')));
+    ok(tag + 'service worker file exists', fs.existsSync(path.join(ROOT, 'web-assets/sw.js')));
+    ok(tag + 'root service worker exists', fs.existsSync(path.join(ROOT, 'sw.js')));
+    ok(tag + 'PWA icons exist', fs.existsSync(path.join(ROOT, 'web-assets/assets/icon-192.png')) && fs.existsSync(path.join(ROOT, 'web-assets/assets/icon-512.png')));
+    const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'web-assets/manifest.webmanifest'), 'utf8'));
+    ok(tag + 'manifest declares icons and display mode', manifest.display === 'standalone' && manifest.icons.length >= 3);
+    ok(tag + 'manifest declares a maskable icon', manifest.icons.some(i => (i.purpose || '').includes('maskable')));
+    ok(tag + 'manifest declares shortcuts', Array.isArray(manifest.shortcuts) && manifest.shortcuts.length >= 3);
+    // Le manifeste lié doit exister et ses icônes être présentes sur le disque.
+    const linkedManifestPath = path.join(ROOT, manifestLink.getAttribute('href'));
+    ok(tag + 'linked manifest resolves to a real file', fs.existsSync(linkedManifestPath), linkedManifestPath);
+    const linkedManifest = JSON.parse(fs.readFileSync(linkedManifestPath, 'utf8'));
+    const manifestDir = path.dirname(linkedManifestPath);
+    ok(tag + 'every manifest icon exists on disk',
+      linkedManifest.icons.every(i => fs.existsSync(path.join(manifestDir, i.src))),
+      linkedManifest.icons.map(i => i.src).join(' | '));
 
     // Glass intensity & rail toggles
     click(win, doc.getElementById('toggle-glass-btn'));

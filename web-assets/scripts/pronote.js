@@ -206,18 +206,67 @@
     return streamThrough(new global.DecompressionStream('deflate-raw'), bytes);
   }
 
-  async function rsaEncrypt(modulusHex, exponentHex, data) {
-    const modulus = fromHex(modulusHex);
-    const exponent = fromHex(exponentHex);
-    const jwk = {
-      kty: 'RSA',
-      n: base64Url(modulus),
-      e: base64Url(exponent),
-      alg: 'RSA-PKCS1v1_5',
-    };
-    const key = await subtle().importKey('jwk', jwk, { name: 'RSA-PKCS1' }, false, ['encrypt']);
-    const result = await subtle().encrypt({ name: 'RSA-PKCS1' }, key, data);
-    return new Uint8Array(result);
+  // --- RSA (PKCS#1 v1.5) ----------------------------------------------
+  //
+  // WebCrypto n'expose pas le chiffrement RSA PKCS#1 v1.5 (seuls RSASSA,
+  // RSA-PSS et RSA-OAEP y sont disponibles) : l'exposantiation modulaire est
+  // donc réalisée ici, à l'aide des grands entiers natifs.
+
+  function bigIntFromBytes(bytes) {
+    let value = 0n;
+    for (let i = 0; i < bytes.length; i++) {
+      value = (value << 8n) | BigInt(bytes[i] & 0xff);
+    }
+    return value;
+  }
+
+  function bigIntToBytes(value, size) {
+    const out = new Uint8Array(Math.floor(size));
+    let remaining = value;
+    for (let i = size - 1; i >= 0; i--) {
+      out[i] = Number(remaining & 0xffn);
+      remaining >>= 8n;
+    }
+    return out;
+  }
+
+  function modPow(base, exponent, modulus) {
+    if (modulus <= 0n) throw new Error('Modulus RSA invalide.');
+    let result = 1n;
+    let value = base % modulus;
+    let remaining = exponent;
+    while (remaining > 0n) {
+      if (remaining & 1n) result = (result * value) % modulus;
+      value = (value * value) % modulus;
+      remaining >>= 1n;
+    }
+    return result;
+  }
+
+  function rsaEncrypt(modulusHex, exponentHex, data) {
+    const modulus = BigInt('0x' + String(modulusHex).replace(/[^0-9a-fA-F]/g, ''));
+    const exponent = BigInt('0x' + String(exponentHex).replace(/[^0-9a-fA-F]/g, ''));
+    const size = Math.floor((modulus.toString(2).length + 7) / 8);
+    if (data.length > size - 11) {
+      throw new Error('Charge utile RSA trop grande (' + data.length + ' octets).');
+    }
+    const padding = new Uint8Array(size - data.length - 3);
+    global.crypto.getRandomValues(padding);
+    for (let i = 0; i < padding.length; i++) {
+      while (padding[i] === 0) {
+        const replacement = new Uint8Array(1);
+        global.crypto.getRandomValues(replacement);
+        padding[i] = replacement[0] || 1;
+      }
+    }
+    const block = new Uint8Array(size);
+    block[0] = 0x00;
+    block[1] = 0x02;
+    block.set(padding, 2);
+    block[2 + padding.length] = 0x00;
+    block.set(data, 3 + padding.length);
+    const encrypted = modPow(bigIntFromBytes(block), exponent, modulus);
+    return bigIntToBytes(encrypted, size);
   }
 
   // --- Transport -----------------------------------------------------
@@ -279,10 +328,30 @@
   function extractStart(html) {
     const cleaned = String(html || '').replace(/ /g, '').replace(/\n/g, '').replace(/\r/g, '');
     const from = cleaned.indexOf('Start(');
-    let to = cleaned.indexOf(')}catch');
-    if (to < 0) to = cleaned.indexOf('})catch');
-    if (from < 0 || to < 0) throw new Error('Session Pronote introuvable dans la page.');
-    const raw = cleaned.substring(from + 6, to);
+    if (from < 0) throw new Error('Session Pronote introuvable dans la page.');
+    const start = from + 6;
+    // La page Pronote appelle `Start({...})` dans un bloc `try { … } catch` :
+    // on parcourt les accolades (hors chaînes) pour trouver la fin exacte.
+    let depth = 0;
+    let inString = false;
+    let quote = '';
+    let end = cleaned.length;
+    for (let i = start; i < cleaned.length; i++) {
+      const char = cleaned[i];
+      if (inString) {
+        if (char === '\\') { i++; continue; }
+        if (char === quote) inString = false;
+        continue;
+      }
+      if (char === '"' || char === "'") { inString = true; quote = char; continue; }
+      if (char === '{' || char === '[') depth++;
+      else if (char === '}' || char === ']') {
+        depth--;
+        if (depth === 0) { end = i + 1; break; }
+      }
+    }
+    if (end <= start) throw new Error('Session Pronote introuvable dans la page.');
+    const raw = cleaned.substring(start, end);
     const normalized = raw
       .replace(/(['"])?([a-zA-Z0-9_]+)(['"])?\s*:/g, '"$2": ')
       .replace(/'/g, '"');
@@ -380,7 +449,10 @@
     async call(name, payload, signature) {
       const props = this.properties;
       this.order += 1;
-      const orderValue = toHex(await aesEncrypt(this.aesKey, this.order === 1 ? new Uint8Array(0) : this.aesIV, utf8(String(this.order))));
+      // L'ordre est incrémenté à chaque requête et à chaque réponse (1, 3, 5, …).
+      // La première requête de la session utilise un vecteur nul.
+      const requestIv = this.order === 1 ? new Uint8Array(0) : this.aesIV;
+      const orderValue = toHex(await aesEncrypt(this.aesKey, requestIv, utf8(String(this.order))));
       const url = `${this.baseUrl}/appelfonction/${this.accountKind}/${this.sessionId}/${orderValue}`;
 
       const body = {};
@@ -392,7 +464,7 @@
       }
       if (!this.skipEncryption) {
         const bytes = this.skipCompression ? utf8(secure) : fromHex(secure);
-        secure = toHex(await aesEncrypt(this.aesKey, this.aesIV, bytes));
+        secure = toHex(await aesEncrypt(this.aesKey, requestIv, bytes));
       }
 
       const response = await request(url, {
@@ -538,15 +610,82 @@
       const range = '[' + week + '..' + (week + 1) + ']';
       const response = await session.call('PageCahierDeTexte', { domaine: { _T: 8, V: range } }, { onglet: 88 });
       const data = response.data || response.donnees || {};
-      const list = (data.ListeTravauxAFaire && data.ListeTravauxAFaire.V) || [];
-      return list.filter(item => item && item.descriptif).map(item => ({
-        id: 'pronote-' + (item.N || Math.random().toString(36).slice(2)),
-        sub: (item.Matiere && item.Matiere.L) || 'Matière',
-        title: item.descriptif.V || '',
-        due: formatDue(parsePronoteDate(item.PourLe && item.PourLe.V)),
-        urgent: false,
-        done: item.TAFFait === true,
-      }));
+      const list = unwrapList(data.ListeTravauxAFaire);
+      return list.filter(item => item && item.descriptif).map(item => {
+        const dueDate = parsePronoteDate(unwrapValue(item.PourLe));
+        return {
+          id: 'pronote-' + (item.N !== undefined && item.N !== null ? item.N : Math.random().toString(36).slice(2)),
+          pronoteId: item.N !== undefined && item.N !== null ? item.N : null,
+          sub: (item.Matiere && item.Matiere.L) || 'Matière',
+          title: unwrapValue(item.descriptif) || '',
+          due: formatDue(dueDate),
+          // Date ISO locale : permet de replacer le devoir dans l'agenda.
+          date: dueDate ? localISO(dueDate) : '',
+          urgent: false,
+          done: item.TAFFait === true,
+        };
+      });
+    }
+
+    /** Marque un devoir comme fait (ou à refaire) côté serveur Pronote. */
+    async setHomeworkDone(session, homeworkId, done) {
+      if (homeworkId === null || homeworkId === undefined) {
+        throw new Error('Identifiant de devoir introuvable.');
+      }
+      await session.call(
+        'SaisieTAFFaitEleve',
+        { listeTAF: [{ E: 2, N: homeworkId, TAFFait: !!done }] },
+        { onglet: 88 },
+      );
+      return true;
+    }
+
+    /** Moyennes par matière et dernières notes (fonction « DernieresNotes »). */
+    async fetchGrades(session) {
+      const response = await session.call('DernieresNotes', {}, { onglet: 198 });
+      const data = response.data || response.donnees || {};
+      const services = unwrapList(data.listeServices);
+      const marks = unwrapList(data.listeDevoirs);
+
+      // Dernière note connue pour chaque matière.
+      const lastBySubject = {};
+      marks.forEach(mark => {
+        const name = (mark && mark.service && mark.service.L) || '';
+        if (!name) return;
+        const value = parseNumber(unwrapValue(mark.note));
+        if (value === null) return;
+        lastBySubject[name] = {
+          value: value,
+          scale: parseNumber(unwrapValue(mark.bareme)) || 20,
+          date: unwrapValue(mark.date) || '',
+          comment: mark.commentaire || '',
+        };
+      });
+
+      const subjects = services
+        .map(item => {
+          const name = (item && item.service && item.service.L) || '';
+          if (!name) return null;
+          const average = parseNumber(unwrapValue(item.moyEleve));
+          const scale = parseNumber(unwrapValue(item.baremeMoyEleve)) || 20;
+          const last = lastBySubject[name];
+          return {
+            sub: name,
+            avg: average === null ? null : (scale ? (average / scale) * 20 : average),
+            last: last ? last.value.toFixed(1) + '/' + Math.round(last.scale).toFixed(0) : '—',
+            lastDate: last ? last.date : '',
+            classAvg: parseNumber(unwrapValue(item.moyClasse)),
+            coeff: parseNumber(unwrapValue(item.coefficient)) || 1,
+          };
+        })
+        .filter(Boolean);
+
+      const general = parseNumber(unwrapValue(data.moyGenerale));
+      const generalScale = parseNumber(unwrapValue(data.baremeMoyGenerale)) || 20;
+      return {
+        subjects: subjects,
+        general: general === null ? null : (generalScale ? (general / generalScale) * 20 : general),
+      };
     }
 
     async fetchTimetable(session, resource, week) {
@@ -587,6 +726,33 @@
     }
   }
 
+  /** Déballe une valeur typée Pronote (« { _T: …, V: … } »). */
+  function unwrapValue(value) {
+    if (value && typeof value === 'object' && !Array.isArray(value) && 'V' in value) return value.V;
+    return value;
+  }
+
+  /** Renvoie une liste Pronote, qu'elle soit brute ou encapsulée. */
+  function unwrapList(value) {
+    const raw = unwrapValue(value);
+    if (Array.isArray(raw)) return raw;
+    if (raw && typeof raw === 'object') {
+      if (Array.isArray(raw.V)) return raw.V;
+      if (Array.isArray(raw.liste)) return raw.liste;
+    }
+    return [];
+  }
+
+  /** Convertit une valeur numérique Pronote (« 15,5 ») en nombre. */
+  function parseNumber(value) {
+    if (value === null || value === undefined) return null;
+    if (typeof value === 'number') return isFinite(value) ? value : null;
+    const raw = String(value).trim().replace(',', '.');
+    if (!raw) return null;
+    const parsed = parseFloat(raw);
+    return isNaN(parsed) ? null : parsed;
+  }
+
   function hhmm(date) {
     return String(date.getHours()).padStart(2, '0') + 'h' + String(date.getMinutes()).padStart(2, '0');
   }
@@ -605,6 +771,13 @@
       return new Date(year, month - 1, day, parseInt(time[0], 10) || 0, parseInt(time[1], 10) || 0, parseInt(time[2], 10) || 0);
     }
     return new Date(year, month - 1, day);
+  }
+
+  /** Date au format ISO local (AAAA-MM-JJ), sans décalage de fuseau horaire. */
+  function localISO(date) {
+    if (!date || isNaN(date.getTime())) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
   }
 
   function formatDue(date) {
@@ -640,5 +813,8 @@
     apiProperties,
     parsePronoteDate,
     formatDue,
+    unwrapValue,
+    unwrapList,
+    parseNumber,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

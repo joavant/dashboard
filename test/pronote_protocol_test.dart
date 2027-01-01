@@ -68,10 +68,18 @@ void main() {
     });
 
     test('DEFLATE brut : aller-retour', () {
-      final data = PronoteCrypto.utf8Bytes('{"donnees":{"a":1}}');
+      // Une charge utile réaliste (JSON répété) se compresse réellement ;
+      // sur quelques octets, DEFLATE peut être plus long que l'entrée.
+      final payload = '{"donnees":{"liste":[{"id":"1","libelle":"Mathematiques"},'
+          '{"id":"2","libelle":"Histoire"},{"id":"3","libelle":"Anglais"}]}}';
+      final data = PronoteCrypto.utf8Bytes(payload);
       final deflated = PronoteCrypto.deflateRaw(data);
       expect(deflated.length, lessThan(data.length));
       expect(PronoteCrypto.inflateRaw(deflated), data);
+    });
+
+    test('DEFLATE brut : données illisibles rendues vides', () {
+      expect(PronoteCrypto.inflateRaw([1, 2, 3, 4, 5]), isEmpty);
     });
 
     test('RSA : la charge utile chiffre sur 128 octets', () {
