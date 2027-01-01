@@ -581,6 +581,69 @@ async function main() {
       !!doc.getElementById('import-tx-csv-file') && !!doc.getElementById('import-tasks-csv-file'));
     click(win, doc.querySelector('#modal-overlay [data-act="close-modal"]'));
 
+    // --- Annulation d'une suppression ---
+    await goto(win, doc, '#/tasks');
+    const undoTarget = win.__dashboard.getState().tasks[0];
+    const undoTitle = undoTarget.title;
+    click(win, doc.querySelector('#view-root [data-act="del-task"][data-id="' + undoTarget.id + '"]'));
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'undo: task removed',
+      !win.__dashboard.getState().tasks.some(t => t.id === undoTarget.id));
+    const undoBtn = doc.querySelector('#toasts .toast-action');
+    ok(tag + 'undo: an undo button is offered', !!undoBtn);
+    if (undoBtn) {
+      undoBtn.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 60));
+    }
+    ok(tag + 'undo: task restored',
+      win.__dashboard.getState().tasks.some(t => t.id === undoTarget.id && t.title === undoTitle),
+      JSON.stringify(win.__dashboard.getState().tasks.find(t => t.id === undoTarget.id) || null));
+
+    // --- Synchronisation entre onglets (événement `storage`) ---
+    const otherTabState = JSON.stringify(Object.assign({}, win.__dashboard.getState(), {
+      tasks: win.__dashboard.getState().tasks.map(t => Object.assign({}, t, { title: t.title + ' (onglet 2)' }))
+    }));
+    const storageEvent = new win.Event('storage');
+    storageEvent.key = 'liquid_dashboard_data_v2';
+    storageEvent.newValue = otherTabState;
+    win.dispatchEvent(storageEvent);
+    await new Promise(r => setTimeout(r, 80));
+    ok(tag + 'cross-tab: state reloaded from the other tab',
+      win.__dashboard.getState().tasks.every(t => t.title.endsWith('(onglet 2)')),
+      JSON.stringify(win.__dashboard.getState().tasks.map(t => t.title).slice(0, 2)));
+
+    // --- Application installable (PWA) et partage ---
+    ok(tag + 'install: not installable without a browser prompt',
+      win.__dashboard.canInstall() === false);
+    let promptCalled = false;
+    const installEvent = new win.Event('beforeinstallprompt');
+    installEvent.prompt = async () => { promptCalled = true; };
+    installEvent.userChoice = Promise.resolve({ outcome: 'accepted' });
+    win.dispatchEvent(installEvent);
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'install: the browser prompt is captured', win.__dashboard.canInstall() === true);
+    await goto(win, doc, '#/overview');
+    click(win, doc.querySelector('#view-root [data-act="open-settings"]'));
+    await new Promise(r => setTimeout(r, 80));
+    const installBtn = doc.getElementById('m-set-install');
+    ok(tag + 'install: the settings expose an install button', !!installBtn);
+    ok(tag + 'install: the button is enabled once the prompt is available',
+      installBtn && !installBtn.disabled, installBtn && installBtn.textContent);
+    click(win, installBtn);
+    await new Promise(r => setTimeout(r, 80));
+    ok(tag + 'install: the prompt is triggered', promptCalled === true);
+    click(win, doc.querySelector('#modal-overlay [data-act="close-modal"]'));
+
+    let shared = null;
+    win.navigator.share = async (payload) => { shared = payload; };
+    win.navigator.canShare = () => true;
+    await win.__dashboard.shareAgenda();
+    ok(tag + 'share: the Web Share API is used', !!shared && shared.title.includes('Agenda'),
+      JSON.stringify(shared && shared.title));
+    ok(tag + 'share: the calendar file is attached', !!(shared && shared.files && shared.files[0]),
+      JSON.stringify(shared && shared.files && shared.files.map(f => f.name)));
+    delete win.navigator.share;
+
     // --- PWA (application web installable) ---
     const manifestLink = doc.querySelector('link[rel="manifest"]');
     ok(tag + 'manifest linked', !!manifestLink);

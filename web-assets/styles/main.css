@@ -594,6 +594,28 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-sp
   font-size: 13px; color: var(--text-1);
   display: flex; align-items: center; gap: 9px;
 }
+/* Un toast proposing an action (undo) must remain clickable. */
+.toast-actionable { pointer-events: auto; }
+.toast-action {
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid var(--glass-border);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  padding: 4px 12px;
+  border-radius: var(--r-pill);
+  cursor: pointer;
+  transition: background 0.18s ease, transform 0.18s ease;
+}
+.toast-action:hover { background: rgba(255, 255, 255, 0.16); transform: translateY(-1px); }
+.toast-action:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .toast-action:hover { transform: none; }
+}
 
 /* agenda / calendrier */
 .agenda-month {

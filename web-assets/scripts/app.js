@@ -2472,19 +2472,52 @@
   }
 
   // --- Toast Notification ---
-  function toast(msg) {
+  /**
+   * Message temporaire.
+   *
+   * `action` est facultatif : `{ label, onClick }` ajoute un bouton (c'est
+   * ainsi que se fait l'annulation d'une suppression). Le message reste alors
+   * affiché plus longtemps pour laisser le temps de l'action.
+   */
+  function toast(msg, action) {
     const wrap = document.getElementById('toasts');
     if (!wrap) return;
     const t = document.createElement('div');
     t.className = 'toast';
-    t.innerHTML = `${ICONS.check} <span>${escapeHtml(msg)}</span>`;
+    if (action && action.label) {
+      t.classList.add('toast-actionable');
+      t.innerHTML = `${ICONS.check} <span>${escapeHtml(msg)}</span> <button class="toast-action" type="button">${escapeHtml(action.label)}</button>`;
+      const btn = t.querySelector('.toast-action');
+      btn.addEventListener('click', () => {
+        t.remove();
+        if (typeof action.onClick === 'function') action.onClick();
+      });
+    } else {
+      t.innerHTML = `${ICONS.check} <span>${escapeHtml(msg)}</span>`;
+    }
     wrap.appendChild(t);
     setTimeout(() => {
       t.style.opacity = '0';
       t.style.transform = 'translateY(10px)';
       t.style.transition = 'all 0.25s ease';
       setTimeout(() => t.remove(), 250);
-    }, 2400);
+    }, action && action.label ? 6500 : 2400);
+  }
+
+  /**
+   * Annulation d'une suppression : le message propose de remettre l'élément
+   * en place tant qu'il est encore en mémoire.
+   */
+  function undoToast(message, restore) {
+    toast(message, {
+      label: 'Annuler',
+      onClick: () => {
+        if (typeof restore === 'function') {
+          restore();
+          toast('Suppression annulée');
+        }
+      }
+    });
   }
 
   function clickFeedback(el) {
@@ -2559,8 +2592,15 @@
     }
     b = act('del-task');
     if (b) {
+      const removed = state.tasks.find(x => x.id === b.dataset.id);
       state.tasks = state.tasks.filter(x => x.id !== b.dataset.id);
-      saveState(); render({ animate: false }); toast('Tâche supprimée'); return;
+      saveState(); render({ animate: false });
+      undoToast('Tâche supprimée', () => {
+        if (!removed || state.tasks.some(x => x.id === removed.id)) return;
+        state.tasks.unshift(removed);
+        saveState(); render({ animate: false });
+      });
+      return;
     }
     b = act('toggle-hw');
     if (b) {
@@ -2597,8 +2637,15 @@
     }
     b = act('del-meal');
     if (b) {
+      const removed = state.meals.find(x => x.id === b.dataset.id);
       state.meals = state.meals.filter(x => x.id !== b.dataset.id);
-      saveState(); render({ animate: false }); toast('Aliment retiré du journal'); return;
+      saveState(); render({ animate: false });
+      undoToast('Aliment retiré du journal', () => {
+        if (!removed || state.meals.some(x => x.id === removed.id)) return;
+        state.meals.unshift(removed);
+        saveState(); render({ animate: false });
+      });
+      return;
     }
     b = act('alert-crypto');
     if (b) { toast(`Alerte programmée sur ${b.dataset.sym} (+/- 5%)`); return; }
@@ -2666,8 +2713,15 @@
     if (b) { openModal('event', { id: b.dataset.id }); return; }
     b = act('del-event');
     if (b) {
+      const removed = (state.events || []).find(e => e.id === b.dataset.id);
       state.events = (state.events || []).filter(e => e.id !== b.dataset.id);
-      saveState(); closeModal(); render({ animate: false }); toast('Événement supprimé'); return;
+      saveState(); closeModal(); render({ animate: false });
+      undoToast('Événement supprimé', () => {
+        if (!removed || (state.events || []).some(e => e.id === removed.id)) return;
+        state.events = (state.events || []).concat([removed]);
+        saveState(); render({ animate: false });
+      });
+      return;
     }
     b = act('export-ics');
     if (b) { exportCalendarICS(); return; }
@@ -2681,6 +2735,10 @@
     if (b) { exportTasksCSV(); return; }
     b = act('import-tasks-csv');
     if (b) { const input = document.getElementById('import-tasks-csv-file'); if (input) input.click(); return; }
+    b = act('install-app');
+    if (b) { promptInstall(); return; }
+    b = act('share-agenda');
+    if (b) { shareAgenda(); return; }
     b = act('close-modal');
     if (b) { closeModal(); return; }
 
@@ -2804,6 +2862,125 @@
       } catch (_) { /* URL invalide */ }
     }
     return { url: 'sw.js', scope: './' };
+  }
+
+  /**
+   * Synchronisation entre onglets.
+   *
+   * L'événement `storage` est émis par le navigateur dans les *autres* onglets
+   * de la même origine lorsqu'une donnée `localStorage` change. On recharge
+   * alors l'état pour que deux fenêtres ouvertes côte à côte ne divergent pas.
+   */
+  function setupCrossTabSync() {
+    if (typeof window === 'undefined' || !window.addEventListener) return;
+    window.addEventListener('storage', (event) => {
+      if (!event || (event.key !== STORAGE_KEY && event.key !== null)) return;
+      // L'événement porte la nouvelle valeur : on l'utilise en priorité, et on
+      // relit le stockage local en secours (écriture directe depuis la console).
+      let next = null;
+      if (event.newValue) {
+        try {
+          next = migrateState(JSON.parse(event.newValue));
+        } catch (_) { next = null; }
+      }
+      state = next || loadState();
+      applyGlassMode();
+      applyRailMode();
+      render({ animate: false });
+      toast('Données synchronisées depuis un autre onglet');
+    });
+  }
+
+  // --- Installation de l'application (PWA) et partage ---
+
+  /** Invite d'installation capturée par le navigateur, si elle est disponible. */
+  let installPrompt = null;
+
+  function setupInstallPrompt() {
+    if (typeof window === 'undefined' || !window.addEventListener) return;
+    window.addEventListener('beforeinstallprompt', (event) => {
+      event.preventDefault();
+      installPrompt = event;
+      updateInstallButton();
+    });
+    window.addEventListener('appinstalled', () => {
+      installPrompt = null;
+      updateInstallButton();
+      toast('Application installée sur cet appareil');
+    });
+  }
+
+  /** L'application peut-elle être installée depuis l'interface ? */
+  function canInstall() {
+    return !!installPrompt;
+  }
+
+  /** Reflète l'état d'installation dans les réglages. */
+  function updateInstallButton() {
+    const btn = document.getElementById('m-set-install');
+    if (!btn) return;
+    const hint = document.getElementById('m-set-install-hint');
+    if (canInstall()) {
+      btn.disabled = false;
+      btn.textContent = 'Installer l’application';
+      if (hint) hint.textContent = 'L’application s’installe sur cet appareil et fonctionne hors ligne.';
+    } else {
+      btn.disabled = true;
+      btn.textContent = 'Installation indisponible';
+      if (hint) {
+        hint.textContent = 'Déjà installée, ou installation déjà proposée par le navigateur (menu « Installer l’application »).';
+      }
+    }
+  }
+
+  /** Déclenche l'installation de l'application (PWA). */
+  async function promptInstall() {
+    if (!installPrompt) {
+      toast('Installation déjà effectuée, ou proposition déjà affichée par le navigateur');
+      return;
+    }
+    const prompt = installPrompt;
+    installPrompt = null;
+    try {
+      await prompt.prompt();
+      const choice = await prompt.userChoice;
+      if (choice && choice.outcome === 'accepted') toast('Installation lancée');
+    } catch (e) {
+      toast('Installation impossible : ' + ((e && e.message) || 'erreur'));
+    }
+    updateInstallButton();
+  }
+
+  /**
+   * Partage de l'agenda via l'API Web Share (ou presse-papier en repli).
+   */
+  async function shareAgenda() {
+    const ics = buildICS();
+    const title = 'Agenda — Dashboard Liquid Glass';
+    const share = (typeof navigator !== 'undefined') ? navigator.share : null;
+    if (typeof share === 'function') {
+      try {
+        const file = new File([ics], 'agenda.ics', { type: 'text/calendar' });
+        const canShareFiles = navigator.canShare && navigator.canShare({ files: [file] });
+        if (canShareFiles) await share({ title, text: 'Mon agenda', files: [file] });
+        else await share({ title, text: 'Mon agenda' });
+        toast('Agenda partagé');
+        return;
+      } catch (e) {
+        if (e && e.name === 'AbortError') return;
+        toast('Partage indisponible : ' + ((e && e.message) || 'erreur'));
+        return;
+      }
+    }
+    // Repli : copie dans le presse-papier.
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(ics);
+        toast('Agenda copié dans le presse-papier');
+        return;
+      }
+    } catch (_) { /* presse-papier refusé */ }
+    toast('Partage non pris en charge par ce navigateur');
   }
 
   function registerServiceWorker() {
@@ -3001,6 +3178,14 @@
           </div>
         </div>
         <div class="settings-group">
+          <h4 class="settings-title">Application</h4>
+          <div class="settings-actions">
+            <button class="btn sm" id="m-set-install" data-act="install-app" type="button" disabled>Installer l’application</button>
+            <button class="btn sm" data-act="share-agenda" type="button">Partager l’agenda</button>
+          </div>
+          <div class="settings-hint" id="m-set-install-hint">Installation déjà proposée par le navigateur (menu « Installer l’application »).</div>
+        </div>
+        <div class="settings-group">
           <h4 class="settings-title">Sauvegarde</h4>
           <div class="settings-actions">
             <button class="btn sm" data-act="export-data" type="button">${ICONS.download} Exporter (JSON)</button>
@@ -3050,6 +3235,7 @@
     }
 
     document.getElementById('modal-submit').onclick = () => submitModal(type);
+    if (type === 'settings') updateInstallButton();
 
     // Saisie en langage naturel : « demain 14h », « vendredi », « dans 3 jours »…
     const whenInput = document.getElementById('m-ev-when');
@@ -3642,6 +3828,8 @@
   sendDailyDigest();
   scheduleAgendaReminders();
   registerServiceWorker();
+  setupCrossTabSync();
+  setupInstallPrompt();
 
   // Expose a minimal read-only hook for automated verification
   window.__dashboard = {
@@ -3660,6 +3848,10 @@
     normalizePriority,
     normalizeTaskStatus,
     importTransactionsCSV,
-    importTasksCSV
+    importTasksCSV,
+    canInstall,
+    promptInstall,
+    shareAgenda,
+    toast
   };
 })();

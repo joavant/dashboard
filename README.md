@@ -101,6 +101,11 @@ saturation, seul le voile change — la lisibilité n'est jamais sacrifiée.
   séparateur `;` ou `,` détecté, guillemets gérés, en-têtes français ou anglais,
   montants au format français (`-64,80`) ou international (`12.5`), doublons ignorés,
   lignes invalides signalées sans interrompre l'import.
+- **Application installable** : bouton « Installer l'application » dans les réglages
+  (API `beforeinstallprompt`), partage de l'agenda via l'API Web Share (repli sur le
+  presse-papier) et synchronisation automatique entre onglets ouverts.
+- **Suppressions annulables** :Supprimer une tâche, un événement ou un aliment
+  propose « Annuler » pendant quelques secondes.
 - **Portabilité des données** : export/import **JSON** (sauvegarde complète),
   export **CSV** (transactions, tâches), **import CSV** (transactions, tâches) et
   export/import **iCalendar (.ics)**.
@@ -194,7 +199,7 @@ lib/
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/pages.yml` | job `verify-demo` (693 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 29 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/pages.yml` | job `verify-demo` (726 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 29 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
 | `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.
@@ -207,7 +212,7 @@ Tout est exécuté en CI à chaque push et sur chaque pull request :
 
 | Contrôle | Résultat |
 |---|---|
-| Harnais jsdom de la démo (`tools/verify-demo.js`) | **693/693** contrôles, 0 erreur console |
+| Harnais jsdom de la démo (`tools/verify-demo.js`) | **726/726** contrôles, 0 erreur console |
 | Harnais de parcours (`tools/verify-integration.js`) | **70/70** contrôles |
 | Test d'intégration du proxy (`tools/verify-proxy.mjs`) | **14/14** contrôles |
 | Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **29/29** contrôles |
@@ -218,8 +223,9 @@ et leur cohérence de données, la palette ⌘K au clavier, les modales d'ajout,
 le Kanban, l'hydratation, le responsive, le mode « mouvement réduit », le quota de stockage,
 la persistance `localStorage`, le client Pronote embarqué, les cotations crypto en direct,
 la météo et les taux de change en direct, l'agenda mensuel, la saisie de dates en langage
-naturel, l'import CSV (transactions et tâches), les analyses, le format iCalendar et le
-repli hors ligne.
+naturel, l'import CSV (transactions et tâches), l'annulation des suppressions, la
+synchronisation entre onglets, l'installation PWA, les analyses, le format iCalendar
+et le repli hors ligne.
 
 Le harnais de parcours couvre : persistance entre deux chargements, cycle complet d'un
 événement d'agenda et d'une tâche, export/import JSON, export/import iCalendar, raccourcis
