@@ -2,12 +2,18 @@
  * Service worker du dashboard — point d'entrée à la racine du dépôt.
  *
  * Les pages `index.html` et `demo.html` de la racine chargent leurs ressources
- * depuis `web-assets/`. Ce worker rend ces pages installables et utilisables
- * hors ligne en se plaçant à la racine ; après un déploiement GitHub Pages (où
- * `web-assets/` devient la racine du site), c'est `web-assets/sw.js` qui prend
- * le relais. Les deux fichiers partagent le même format de coquille.
+ * depuis `web-assets/`. Ce worker couvre donc la racine du dépôt et rend ces
+ * pages installables et utilisables hors ligne ; après un déploiement GitHub
+ * Pages (où `web-assets/` devient la racine du site), c'est `web-assets/sw.js`
+ * qui prend le relais. Les deux fichiers partagent le même format de coquille,
+ * mais ne partagent pas la même portée : un poste ne peut pas être contrôlé
+ * par les deux à la fois.
+ *
+ * La constante `CACHE` doit être incrémentée à chaque modification de la
+ * coquille : c'est elle qui déclenche l'installation d'un nouveau worker et
+ * donc l'éviction des ressources périmées sur les postes déjà visités.
  */
-const CACHE = 'liquid-dashboard-root-v2';
+const CACHE = 'liquid-dashboard-root-v3';
 const SHELL = [
   './',
   './index.html',

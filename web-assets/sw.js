@@ -8,11 +8,18 @@
  *   ni les requêtes Pronote : ces données doivent rester fraîches et ne
  *   contiennent aucune donnée sensible.
  *
- * Le worker est enregistré à côté du manifeste, ce qui garantit un chemin
- * correct aussi bien à la racine du dépôt qu'après un déploiement Pages
- * (où `web-assets/` devient la racine du site).
+ * Périmètre : ce worker couvre le dossier `web-assets/`. Il est donc
+ * enregistré depuis `web-assets/index.html` — c'est-à-dire à la racine du
+ * site une fois déployé sur GitHub Pages, où `web-assets/` devient la racine.
+ * Les pages Racine du dépôt (`index.html`, `demo.html`) sont, elles, couvertes
+ * par le worker jumeau `sw.js` situé à la racine du dépôt, dont la coquille
+ * pointe vers `./web-assets/...`.
+ *
+ * La constante `CACHE` doit être incrémentée à chaque modification de la
+ * coquille : c'est elle qui déclenche l'installation d'un nouveau worker et
+ * donc l'éviction des ressources périmées sur les postes déjà visités.
  */
-const CACHE = 'liquid-dashboard-v2';
+const CACHE = 'liquid-dashboard-v3';
 const SHELL = [
   './',
   './index.html',

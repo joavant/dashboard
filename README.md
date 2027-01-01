@@ -187,7 +187,7 @@ lib/
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/pages.yml` | job `verify-demo` (531 contrôles jsdom + 66 contrôles de parcours + 14 proxy + 27 client Pronote) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/pages.yml` | job `verify-demo` (582 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 29 client Pronote) puis déploiement de `web-assets/` sur GitHub Pages |
 | `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.
@@ -200,22 +200,23 @@ Tout est exécuté en CI à chaque push et sur chaque pull request :
 
 | Contrôle | Résultat |
 |---|---|
-| Harnais jsdom de la démo (`tools/verify-demo.js`) | **531/531** contrôles, 0 erreur console |
-| Harnais de parcours (`tools/verify-integration.js`) | **66/66** contrôles |
+| Harnais jsdom de la démo (`tools/verify-demo.js`) | **582/582** contrôles, 0 erreur console |
+| Harnais de parcours (`tools/verify-integration.js`) | **70/70** contrôles |
 | Test d'intégration du proxy (`tools/verify-proxy.mjs`) | **14/14** contrôles |
-| Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **27/27** contrôles |
+| Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **29/29** contrôles |
 
 Le harnais de la démo couvre : tokens CSS exacts, icônes vectorielles distinctives, les 7 vues
 et leur cohérence de données, la palette ⌘K au clavier, les modales d'ajout, les filtres,
 le Kanban, l'hydratation, le responsive, le mode « mouvement réduit », le quota de stockage,
 la persistance `localStorage`, le client Pronote embarqué, les cotations crypto en direct,
-la météo et les taux de change en direct, l'agenda mensuel, les analyses, le format iCalendar
-et le repli hors ligne.
+la météo et les taux de change en direct, l'agenda mensuel, la saisie de dates en langage
+naturel, les analyses, le format iCalendar et le repli hors ligne.
 
 Le harnais de parcours couvre : persistance entre deux chargements, cycle complet d'un
 événement d'agenda et d'une tâche, export/import JSON, export/import iCalendar, raccourcis
 clavier à accord, minuteur de concentration et notifications, chemin d'enregistrement du
-service worker sur les trois points d'entrée, état de démonstration explicite de Pronote.
+service worker sur les trois points d'entrée, état de démonstration explicite de Pronote,
+saisie en langage naturel (« demain », « vendredi », « dans 3 jours », « 12 mars »).
 
 ```bash
 npm i
