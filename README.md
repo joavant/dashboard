@@ -61,6 +61,9 @@ saturation, seul le voile change — la lisibilité n'est jamais sacrifiée.
 - **Tâches & routines** : liste + Kanban (glisser-déposer), filtres priorité / catégorie,
   création / édition / suppression, date d'échéance, tableaux de bord de productivité
   (taux de complétion, avancement par priorité, charge par catégorie, échéances 7 jours).
+  Les **routines** se répètent automatiquement : chaque jour, les jours ouvrés, chaque
+  semaine, toutes les 2 semaines, chaque mois ou chaque année — terminer une routine en
+  crée la suivante à la bonne date (fin de mois et 29 février gérés).
 - **Calories** : bilan énergétique, macro-branches, hydratation, donut des macronutriments,
   conseils nutritionnels automatiques.
 - **Crypto** : valorisation, PnL 24 h / non réalisé, allocation du portefeuille,
@@ -199,7 +202,7 @@ lib/
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/pages.yml` | job `verify-demo` (726 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 29 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/pages.yml` | job `verify-demo` (792 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 29 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
 | `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.
@@ -212,7 +215,7 @@ Tout est exécuté en CI à chaque push et sur chaque pull request :
 
 | Contrôle | Résultat |
 |---|---|
-| Harnais jsdom de la démo (`tools/verify-demo.js`) | **726/726** contrôles, 0 erreur console |
+| Harnais jsdom de la démo (`tools/verify-demo.js`) | **792/792** contrôles, 0 erreur console |
 | Harnais de parcours (`tools/verify-integration.js`) | **70/70** contrôles |
 | Test d'intégration du proxy (`tools/verify-proxy.mjs`) | **14/14** contrôles |
 | Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **29/29** contrôles |
@@ -223,9 +226,9 @@ et leur cohérence de données, la palette ⌘K au clavier, les modales d'ajout,
 le Kanban, l'hydratation, le responsive, le mode « mouvement réduit », le quota de stockage,
 la persistance `localStorage`, le client Pronote embarqué, les cotations crypto en direct,
 la météo et les taux de change en direct, l'agenda mensuel, la saisie de dates en langage
-naturel, l'import CSV (transactions et tâches), l'annulation des suppressions, la
-synchronisation entre onglets, l'installation PWA, les analyses, le format iCalendar
-et le repli hors ligne.
+naturel, l'import CSV (transactions et tâches), les tâches répétées, l'annulation des
+suppressions, la synchronisation entre onglets, l'installation PWA, les analyses, le
+format iCalendar et le repli hors ligne.
 
 Le harnais de parcours couvre : persistance entre deux chargements, cycle complet d'un
 événement d'agenda et d'une tâche, export/import JSON, export/import iCalendar, raccourcis

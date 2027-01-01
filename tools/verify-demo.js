@@ -581,6 +581,91 @@ async function main() {
       !!doc.getElementById('import-tx-csv-file') && !!doc.getElementById('import-tasks-csv-file'));
     click(win, doc.querySelector('#modal-overlay [data-act="close-modal"]'));
 
+    // --- Tâches répétées (routines) ---
+    ok(tag + 'repeat: daily advances by one day',
+      win.__dashboard.advanceBy('daily', '2026-03-10') === '2026-03-11',
+      win.__dashboard.advanceBy('daily', '2026-03-10'));
+    ok(tag + 'repeat: weekly advances by seven days',
+      win.__dashboard.advanceBy('weekly', '2026-03-10') === '2026-03-17',
+      win.__dashboard.advanceBy('weekly', '2026-03-10'));
+    ok(tag + 'repeat: biweekly advances by fourteen days',
+      win.__dashboard.advanceBy('biweekly', '2026-03-10') === '2026-03-24',
+      win.__dashboard.advanceBy('biweekly', '2026-03-10'));
+    ok(tag + 'repeat: monthly keeps the same day',
+      win.__dashboard.advanceBy('monthly', '2026-03-10') === '2026-04-10',
+      win.__dashboard.advanceBy('monthly', '2026-03-10'));
+    ok(tag + 'repeat: monthly clamps to the end of a shorter month',
+      win.__dashboard.advanceBy('monthly', '2026-01-31') === '2026-02-28',
+      win.__dashboard.advanceBy('monthly', '2026-01-31'));
+    ok(tag + 'repeat: yearly clamps the leap day',
+      win.__dashboard.advanceBy('yearly', '2028-02-29') === '2029-02-28',
+      win.__dashboard.advanceBy('yearly', '2028-02-29'));
+    ok(tag + 'repeat: weekdays skips the weekend',
+      win.__dashboard.advanceBy('weekdays', '2026-03-13') === '2026-03-16',
+      win.__dashboard.advanceBy('weekdays', '2026-03-13'));
+    ok(tag + 'repeat: no repetition returns null',
+      win.__dashboard.advanceBy('', '2026-03-10') === null);
+    ok(tag + 'repeat: label is human readable',
+      win.__dashboard.repeatLabel('weekly') === 'Chaque semaine',
+      win.__dashboard.repeatLabel('weekly'));
+    ok(tag + 'repeat: next occurrence is not in the past',
+      win.__dashboard.nextOccurrence('daily', '2020-01-01') >= new Date().toISOString().slice(0, 10),
+      win.__dashboard.nextOccurrence('daily', '2020-01-01'));
+
+    // La démo contient des routines visibles.
+    ok(tag + 'repeat: the demo ships recurring tasks',
+      win.__dashboard.getState().tasks.filter(t => t.repeat).length >= 3,
+      String(win.__dashboard.getState().tasks.filter(t => t.repeat).length));
+
+    // Terminer une routine crée automatiquement la suivante.
+    await goto(win, doc, '#/tasks');
+    const routine = win.__dashboard.getState().tasks.find(t => t.repeat === 'weekly');
+    ok(tag + 'repeat: a weekly routine exists', !!routine, JSON.stringify(routine && routine.title));
+    const routinesBefore = win.__dashboard.getState().tasks.filter(t => t.repeat).length;
+    click(win, doc.querySelector('#view-root [data-act="toggle-task"][data-id="' + routine.id + '"]'));
+    await new Promise(r => setTimeout(r, 80));
+    const afterRoutine = win.__dashboard.getState().tasks;
+    const spawned = afterRoutine.find(t => t.repeat === 'weekly' && t.id !== routine.id && t.title === routine.title);
+    ok(tag + 'repeat: the next occurrence is created', !!spawned,
+      JSON.stringify(afterRoutine.filter(t => t.repeat).map(t => t.title)));
+    ok(tag + 'repeat: the new occurrence is pending', spawned && spawned.status === 'todo');
+    ok(tag + 'repeat: the new occurrence is one week later',
+      spawned && spawned.date === win.__dashboard.advanceBy('weekly', routine.date),
+      JSON.stringify(spawned));
+    ok(tag + 'repeat: the routine count grows',
+      afterRoutine.filter(t => t.repeat).length === routinesBefore + 1);
+
+    // Une tâche simple ne crée rien.
+    const simple = win.__dashboard.getState().tasks.find(t => !t.repeat && t.status !== 'done');
+    const simpleBefore = win.__dashboard.getState().tasks.length;
+    click(win, doc.querySelector('#view-root [data-act="toggle-task"][data-id="' + simple.id + '"]'));
+    await new Promise(r => setTimeout(r, 80));
+    ok(tag + 'repeat: a one-off task spawns nothing',
+      win.__dashboard.getState().tasks.length === simpleBefore,
+      String(win.__dashboard.getState().tasks.length));
+
+    // Le formulaire de tâche propose la répétition.
+    click(win, doc.querySelector('#view-root [data-act="open-new-task"]'));
+    await new Promise(r => setTimeout(r, 80));
+    const repeatSelect = doc.getElementById('m-task-repeat');
+    ok(tag + 'repeat: the task form offers a repetition', !!repeatSelect);
+    ok(tag + 'repeat: the repetition options are listed',
+      repeatSelect && repeatSelect.options.length >= 5, repeatSelect ? repeatSelect.options.length : 0);
+    setVal(win, doc.getElementById('m-task-title'), 'Routine de test');
+    setVal(win, repeatSelect, 'daily');
+    click(win, doc.getElementById('modal-submit'));
+    await new Promise(r => setTimeout(r, 80));
+    const createdRoutine = win.__dashboard.getState().tasks.find(t => t.title === 'Routine de test');
+    ok(tag + 'repeat: the repetition is saved', createdRoutine && createdRoutine.repeat === 'daily',
+      JSON.stringify(createdRoutine));
+
+    // La carte affiche le badge de répétition et le panneau « Routines ».
+    await goto(win, doc, '#/tasks');
+    ok(tag + 'repeat: the routines panel is visible',
+      doc.querySelector('#view-root').textContent.includes('Routines'));
+    ok(tag + 'repeat: the badge is shown on the card',
+      doc.querySelector('#view-root .repeat-badge') !== null);
+
     // --- Annulation d'une suppression ---
     await goto(win, doc, '#/tasks');
     const undoTarget = win.__dashboard.getState().tasks[0];

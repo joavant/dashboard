@@ -184,6 +184,105 @@
     return shortDayLabel(iso);
   }
 
+  // --- Tâches répétées (routines) ----------------------------------------
+
+  /** Libellés des récurrences proposées dans le formulaire de tâche. */
+  const REPEAT_OPTIONS = [
+    ['', 'Aucune'],
+    ['daily', 'Chaque jour'],
+    ['weekdays', 'Jours ouvrés (lun–ven)'],
+    ['weekly', 'Chaque semaine'],
+    ['biweekly', 'Toutes les 2 semaines'],
+    ['monthly', 'Chaque mois'],
+    ['yearly', 'Chaque année']
+  ];
+
+  /** Libellé court d'une récurrence (affiché sur les cartes de tâche). */
+  function repeatLabel(repeat) {
+    const found = REPEAT_OPTIONS.find(r => r[0] === repeat);
+    return found ? found[1] : '';
+  }
+
+  /**
+   * Avance une date d'un intervalle de répétition.
+   *
+   * Les cas mensuels et annuels sont bornés au dernier jour du mois cible :
+   * le 31 janvier tombe ainsi sur le 28 (ou 29) février, et non sur le 3 mars.
+   */
+  function advanceBy(repeat, iso) {
+    const d = parseISO(iso);
+    if (!d) return null;
+    if (repeat === 'daily') return isoDate(addDays(d, 1));
+    if (repeat === 'weekdays') {
+      let next = addDays(d, 1);
+      let guard = 0;
+      while ((next.getDay() === 0 || next.getDay() === 6) && guard < 7) {
+        next = addDays(next, 1);
+        guard += 1;
+      }
+      return isoDate(next);
+    }
+    if (repeat === 'weekly') return isoDate(addDays(d, 7));
+    if (repeat === 'biweekly') return isoDate(addDays(d, 14));
+    if (repeat === 'monthly') {
+      const y = d.getFullYear();
+      const m = d.getMonth() + 1;
+      const day = Math.min(d.getDate(), new Date(y, m + 1, 0).getDate());
+      return isoDate(new Date(y, m, day));
+    }
+    if (repeat === 'yearly') {
+      const y = d.getFullYear() + 1;
+      const m = d.getMonth();
+      const day = Math.min(d.getDate(), new Date(y, m + 1, 0).getDate());
+      return isoDate(new Date(y, m, day));
+    }
+    return null;
+  }
+
+  /**
+   * Prochaine occurrence d'une tâche répétée : la première date au moins
+   * égale à aujourd'hui.
+   */
+  function nextOccurrence(repeat, iso) {
+    if (!repeat) return null;
+    let next = iso;
+    // La borne est large : une routine « quotidienne » créée il y a plus de
+    // dix ans doit tout de même retomber sur une date future.
+    for (let i = 0; i < 5000; i += 1) {
+      next = advanceBy(repeat, next);
+      if (!next) return null;
+      if (next >= todayISO()) return next;
+    }
+    return null;
+  }
+
+  /**
+   * Fait tourner une routine : lorsqu'une tâche répétée est terminée, la
+   * suivante est créée automatiquement à la date de sa prochaine occurrence.
+   * Renvoie la tâche créée, ou null si la tâche ne se répète pas.
+   */
+  function spawnNextOccurrence(task) {
+    if (!task || !task.repeat) return null;
+    const nextDate = nextOccurrence(task.repeat, task.date || todayISO());
+    if (!nextDate) return null;
+    const created = Object.assign({}, task, {
+      id: 't_rep_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+      date: nextDate,
+      due: naturalDueLabel(nextDate),
+      status: 'todo',
+      createdAt: new Date().toLocaleDateString('fr-FR')
+    });
+    state.tasks.unshift(created);
+    return created;
+  }
+
+  /** Marque une tâche comme terminée et déclenche la récurrence éventuelle. */
+  function completeTask(task) {
+    if (!task) return null;
+    task.status = 'done';
+    return task.repeat ? spawnNextOccurrence(task) : null;
+  }
+
   /** Événements de démonstration ancrés sur la date du jour. */
   function defaultEvents() {
     const t = new Date();
@@ -206,7 +305,10 @@
       { id: 't4', title: 'Analyser rééquilibrage portefeuille BTC/SOL', due: '2 janv.', date: isoDate(addDays(new Date(), 2)), prio: 'low', tag: 'Crypto', status: 'in_progress' },
       { id: 't5', title: 'Vérifier prélèvement automatique loyer', due: '3 janv.', date: isoDate(addDays(new Date(), 3)), prio: 'medium', tag: 'Finance', status: 'done' },
       { id: 't6', title: 'Acheter cahier de travaux pratiques', due: 'Hier', date: isoDate(addDays(new Date(), -1)), prio: 'low', tag: 'Cours', status: 'done' },
-      { id: 't7', title: 'Mise à jour application mobile GitHub', due: 'Terminé', date: isoDate(addDays(new Date(), -2)), prio: 'high', tag: 'Dev', status: 'done' }
+      { id: 't7', title: 'Mise à jour application mobile GitHub', due: 'Terminé', date: isoDate(addDays(new Date(), -2)), prio: 'high', tag: 'Dev', status: 'done' },
+      { id: 't8', title: 'Revue de la feuille de route', due: 'Aujourd’hui', date: todayISO(), prio: 'medium', tag: 'Dev', status: 'todo', repeat: 'weekly' },
+      { id: 't9', title: 'Séance de sport', due: 'Demain', date: isoDate(addDays(new Date(), 1)), prio: 'medium', tag: 'Perso', status: 'todo', repeat: 'weekdays' },
+      { id: 't10', title: 'Relevé de compte bancaire', due: 'Dans 5 jours', date: isoDate(addDays(new Date(), 5)), prio: 'low', tag: 'Finance', status: 'todo', repeat: 'monthly' }
     ],
     events: defaultEvents(),
     meals: [
@@ -1720,6 +1822,7 @@
 
   // --- 6. TASKS (Liste & Kanban) ---
   function renderTasks() {
+    const routines = state.tasks.filter(t => t && t.repeat);
     let filtered = state.tasks;
     if (state.taskFilterPrio !== 'all') filtered = filtered.filter(t => t.prio === state.taskFilterPrio);
     if (state.taskFilterTag !== 'all') filtered = filtered.filter(t => t.tag === state.taskFilterTag);
@@ -1808,6 +1911,23 @@
         </div>
 
         <div class="card glass">
+          <div class="card-head"><h2>Routines</h2><span class="chip">${routines.length}</span></div>
+          ${routines.length ? routines.map(t => {
+            const next = nextOccurrence(t.repeat, t.date || todayISO());
+            return `<div class="rowitem">
+              <div class="grow">
+                <div class="t1">${escapeHtml(t.title)}</div>
+                <div class="t2">
+                  <span class="repeat-badge">⟳ ${escapeHtml(repeatLabel(t.repeat))}</span>
+                  <span>${t.status === 'done' ? 'Terminée' : 'À faire'} · ${escapeHtml(t.tag)}</span>
+                </div>
+              </div>
+              <div class="fx-cell">${next ? escapeHtml(shortDayLabel(next)) : '—'}</div>
+            </div>`;
+          }).join('') : '<div class="empty">Aucune routine —_activez la répétition d’une tâche pour la faire tourner toute seule.</div>'}
+        </div>
+
+        <div class="card glass">
           <div class="card-head"><h2>Échéances (7 jours)</h2><span class="chip">${upcomingTasks.length}</span></div>
           ${upcomingTasks.length ? upcomingTasks.map(t => `
             <div class="rowitem">
@@ -1833,7 +1953,7 @@
               <button class="check ${t.status === 'done' ? 'on' : ''}" data-act="toggle-task" data-id="${escapeHtml(t.id)}" aria-label="Marquer la tâche">${ICONS.check}</button>
               <div class="grow ${t.status === 'done' ? 'done' : ''}">
                 <div class="t1">${escapeHtml(t.title)}</div>
-                <div class="t2"><span class="prio ${t.prio}">${t.prio.toUpperCase()}</span><span class="tag">${escapeHtml(t.tag)}</span><span>Échéance : ${escapeHtml(t.due)}</span></div>
+                <div class="t2"><span class="prio ${t.prio}">${t.prio.toUpperCase()}</span><span class="tag">${escapeHtml(t.tag)}</span>${t.repeat ? `<span class="repeat-badge" title="Tâche répétée">⟳ ${escapeHtml(repeatLabel(t.repeat))}</span>` : ''}<span>Échéance : ${escapeHtml(t.due)}</span></div>
               </div>
               <div style="display:flex;gap:6px;align-items:center;">
                 <button class="btn sm" data-act="cycle-task-status" data-id="${escapeHtml(t.id)}" title="Changer le statut">${statusLabel(t.status)}</button>
@@ -1858,7 +1978,7 @@
   function statusLabel(s) { return s === 'todo' ? 'À faire' : s === 'in_progress' ? 'En cours' : 'Terminé'; }
   function renderKanbanCard(t) {
     return `<div class="kcard" draggable="true" data-id="${escapeHtml(t.id)}">
-      <div class="kc-top"><span class="prio ${t.prio}">${t.prio.toUpperCase()}</span><span class="tag">${escapeHtml(t.tag)}</span></div>
+      <div class="kc-top"><span class="prio ${t.prio}">${t.prio.toUpperCase()}</span><span class="tag">${escapeHtml(t.tag)}</span>${t.repeat ? `<span class="repeat-badge" title="Tâche répétée">⟳ ${escapeHtml(repeatLabel(t.repeat))}</span>` : ''}</div>
       <div class="kc-title">${escapeHtml(t.title)}</div>
       <div class="kc-foot" style="margin-top:8px;">
         <span>${escapeHtml(t.due)}</span><span class="spacer"></span>
@@ -2552,7 +2672,9 @@
         if (id && targetCol) {
           const t = state.tasks.find(x => x.id === id);
           if (t && t.status !== targetCol) {
+            const wasDone = t.status === 'done';
             t.status = targetCol;
+            if (targetCol === 'done' && !wasDone) completeTask(t);
             saveState();
             render({ animate: false });
             toast(`Tâche déplacée dans « ${statusLabel(targetCol)} »`);
@@ -2573,20 +2695,29 @@
     if (b) {
       const t = state.tasks.find(x => x.id === b.dataset.id);
       if (t) {
-        t.status = t.status === 'done' ? 'todo' : 'done';
-        saveState(); render({ animate: false });
-        toast(t.status === 'done' ? 'Tâche marquée comme terminée !' : 'Tâche rouverte');
+        if (t.status === 'done') {
+          t.status = 'todo';
+          saveState(); render({ animate: false });
+          toast('Tâche rouverte');
+        } else {
+          const spawned = completeTask(t);
+          saveState(); render({ animate: false });
+          toast(spawned
+            ? 'Tâche terminée · prochaine occurrence le ' + shortDayLabel(spawned.date)
+            : 'Tâche marquée comme terminée !');
+        }
       }
       return;
     }
     b = act('cycle-task-status');
     if (b) {
-      const t = state.tasks.find(x => x.id === b.dataset.id);
-      if (t) {
-        const order = ['todo', 'in_progress', 'done'];
-        t.status = order[(order.indexOf(t.status) + 1) % order.length];
+      const cycling = state.tasks.find(x => x.id === b.dataset.id);
+      if (cycling) {
+        const before = cycling.status;
+        cycling.status = cycling.status === 'todo' ? 'in_progress' : cycling.status === 'in_progress' ? 'done' : 'todo';
+        if (cycling.status === 'done' && before !== 'done') completeTask(cycling);
         saveState(); render({ animate: false });
-        toast(`Statut : ${statusLabel(t.status)}`);
+        toast(`Statut : ${statusLabel(cycling.status)}`);
       }
       return;
     }
@@ -3054,6 +3185,9 @@
         <div><label class="flabel" for="m-task-date">Date d'échéance (agenda)</label><input class="input" id="m-task-date" type="date" value="${escapeHtml(editingTask && editingTask.date ? editingTask.date : todayISO())}">
             <div class="settings-hint">Écrivez aussi « demain », « vendredi », « dans 3 jours » ou « 12 mars » dans l'échéance : la date est calculée automatiquement.</div>
           </div>
+        <div><label class="flabel" for="m-task-repeat">Répétition</label><select class="input" id="m-task-repeat">${REPEAT_OPTIONS.map(([v, l]) => `<option value="${v}" ${(editingTask && editingTask.repeat) === v ? 'selected' : ''}>${escapeHtml(l)}</option>`).join('')}</select>
+            <div class="settings-hint">Une routine terminée en crée automatiquement la suivante, à la date de sa prochaine occurrence.</div>
+          </div>
         ${editingTask ? `<div class="card-foot-row" style="margin-top:6px"><span>Tâche créée le ${escapeHtml(editingTask.createdAt || '—')}</span><button class="btn sm ghost" data-act="del-task" data-id="${escapeHtml(editingTask.id)}" type="button">${ICONS.trash} Supprimer</button></div>` : ''}`,
       meal: `
         <div><label class="flabel" for="m-meal-name">Description de l'aliment</label><input class="input" id="m-meal-name" placeholder="Ex: Riz basmati & blanc de dinde" autofocus></div>
@@ -3297,6 +3431,7 @@
         existing.due = (val('m-task-due') || '').trim() || 'Aujourd’hui';
         existing.date = (val('m-task-date') || '').trim() || parseNaturalDate(existing.due) || todayISO();
         existing.status = val('m-task-status') || existing.status;
+        existing.repeat = val('m-task-repeat') || '';
         toast('Tâche mise à jour');
       } else {
         state.tasks.unshift({
@@ -3307,6 +3442,7 @@
           due: (val('m-task-due') || '').trim() || 'Aujourd’hui',
           date: (val('m-task-date') || '').trim() || parseNaturalDate(val('m-task-due')) || todayISO(),
           status: 'todo',
+          repeat: val('m-task-repeat') || '',
           createdAt: new Date().toLocaleDateString('fr-FR')
         });
         toast('Nouvelle tâche ajoutée');
@@ -3852,6 +3988,11 @@
     canInstall,
     promptInstall,
     shareAgenda,
-    toast
+    toast,
+    repeatLabel,
+    advanceBy,
+    nextOccurrence,
+    spawnNextOccurrence,
+    completeTask
   };
 })();
