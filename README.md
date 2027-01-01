@@ -95,8 +95,15 @@ saturation, seul le voile change — la lisibilité n'est jamais sacrifiée.
   `w` (verre d'eau), `s` (rafraîchir tout), `?` (palette), `1`–`7` (vues directes).
 - **Palette de commandes ⌘K** : navigation, actions, et recherche dans les tâches, devoirs,
   événements, transactions et objectifs d'épargne.
+- **Saisie en langage naturel** : « demain », « vendredi », « dans 3 jours », « 12 mars »,
+  « 12/03 14h30 » sont interprétés pour les échéances de tâches et les événements.
+- **Import CSV** : transactions et tâches relues depuis n'importe quel tableur —
+  séparateur `;` ou `,` détecté, guillemets gérés, en-têtes français ou anglais,
+  montants au format français (`-64,80`) ou international (`12.5`), doublons ignorés,
+  lignes invalides signalées sans interrompre l'import.
 - **Portabilité des données** : export/import **JSON** (sauvegarde complète),
-  export **CSV** (transactions, tâches) et export/import **iCalendar (.ics)**.
+  export **CSV** (transactions, tâches), **import CSV** (transactions, tâches) et
+  export/import **iCalendar (.ics)**.
 - **Offline-first** : tout l'état vit dans `localStorage` (clé `liquid_dashboard_data_v2`),
   la coquille est servie depuis le cache, aucune donnée n'est envoyée à un serveur.
 
@@ -187,7 +194,7 @@ lib/
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/pages.yml` | job `verify-demo` (582 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 29 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/pages.yml` | job `verify-demo` (693 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 29 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
 | `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.
@@ -200,7 +207,7 @@ Tout est exécuté en CI à chaque push et sur chaque pull request :
 
 | Contrôle | Résultat |
 |---|---|
-| Harnais jsdom de la démo (`tools/verify-demo.js`) | **582/582** contrôles, 0 erreur console |
+| Harnais jsdom de la démo (`tools/verify-demo.js`) | **693/693** contrôles, 0 erreur console |
 | Harnais de parcours (`tools/verify-integration.js`) | **70/70** contrôles |
 | Test d'intégration du proxy (`tools/verify-proxy.mjs`) | **14/14** contrôles |
 | Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **29/29** contrôles |
@@ -211,7 +218,8 @@ et leur cohérence de données, la palette ⌘K au clavier, les modales d'ajout,
 le Kanban, l'hydratation, le responsive, le mode « mouvement réduit », le quota de stockage,
 la persistance `localStorage`, le client Pronote embarqué, les cotations crypto en direct,
 la météo et les taux de change en direct, l'agenda mensuel, la saisie de dates en langage
-naturel, les analyses, le format iCalendar et le repli hors ligne.
+naturel, l'import CSV (transactions et tâches), les analyses, le format iCalendar et le
+repli hors ligne.
 
 Le harnais de parcours couvre : persistance entre deux chargements, cycle complet d'un
 événement d'agenda et d'une tâche, export/import JSON, export/import iCalendar, raccourcis

@@ -466,6 +466,121 @@ async function main() {
       parsedICS[0].date === win.__dashboard.getState().events[0].date,
       JSON.stringify(parsedICS[0]));
 
+    // --- Import CSV : aller-retour export maison + fichier de tableur ---
+    const csvRows = win.__dashboard.parseCSV('Date;Description;Catégorie;Montant;Statut\r\n' +
+      '2026-01-04;"Café; thé";Alimentation;"-12,50";Effectué\r\n' +
+      '2026-01-05;" assurance ""voiture"" ";Transport;-199,90;Effectué\r\n');
+    ok(tag + 'CSV: rows parsed', csvRows.length === 3, JSON.stringify(csvRows));
+    ok(tag + 'CSV: semicolon separator detected', csvRows[0][0] === 'Date' && csvRows[0].length === 5,
+      JSON.stringify(csvRows[0]));
+    ok(tag + 'CSV: quoted separator kept inside the field', csvRows[1][1] === 'Café; thé',
+      JSON.stringify(csvRows[1]));
+    ok(tag + 'CSV: escaped quotes decoded', csvRows[2][1] === ' assurance "voiture" ',
+      JSON.stringify(csvRows[2]));
+    const csvComma = win.__dashboard.parseCSV('Date,Description,Amount\n2026-01-04,Test,10\n');
+    ok(tag + 'CSV: comma separator detected', csvComma.length === 2 && csvComma[1].length === 3,
+      JSON.stringify(csvComma));
+
+    ok(tag + 'amount: french format', win.__dashboard.parseAmount('-64,80') === -64.8,
+      String(win.__dashboard.parseAmount('-64,80')));
+    ok(tag + 'amount: thousands separator', win.__dashboard.parseAmount('1 234,56') === 1234.56,
+      String(win.__dashboard.parseAmount('1 234,56')));
+    ok(tag + 'amount: currency suffix', win.__dashboard.parseAmount('42,00 €') === 42,
+      String(win.__dashboard.parseAmount('42,00 €')));
+    ok(tag + 'amount: unicode minus', win.__dashboard.parseAmount('−18,40') === -18.4,
+      String(win.__dashboard.parseAmount('−18,40')));
+    ok(tag + 'amount: dot format', win.__dashboard.parseAmount('12.5') === 12.5,
+      String(win.__dashboard.parseAmount('12.5')));
+    ok(tag + 'amount: invalid input rejected', Number.isNaN(win.__dashboard.parseAmount('n/a')),
+      String(win.__dashboard.parseAmount('n/a')));
+    ok(tag + 'amount: empty input rejected', Number.isNaN(win.__dashboard.parseAmount('')),
+      String(win.__dashboard.parseAmount('')));
+
+    ok(tag + 'priority: french high', win.__dashboard.normalizePriority('Haute') === 'high');
+    ok(tag + 'priority: english medium', win.__dashboard.normalizePriority('Medium') === 'medium');
+    ok(tag + 'priority: french low', win.__dashboard.normalizePriority('Basse') === 'low');
+    ok(tag + 'status: done', win.__dashboard.normalizeTaskStatus('Terminé') === 'done');
+    ok(tag + 'status: in progress', win.__dashboard.normalizeTaskStatus('En cours') === 'in_progress');
+    ok(tag + 'status: todo', win.__dashboard.normalizeTaskStatus('À faire') === 'todo');
+
+    // Import de transactions : format maison puis réimport idempotent.
+    const txBefore = win.__dashboard.getState().transactions.length;
+    const txImport = win.__dashboard.importTransactionsCSV(
+      'Date;Description;Catégorie;Montant;Statut\r\n' +
+      '04 janv.;Boulangerie;Alimentation;-8,90;Effectué\r\n' +
+      '05 janv.;Remboursement;Revenu;25,00;Effectué\r\n');
+    const txAfter = win.__dashboard.getState().transactions;
+    ok(tag + 'CSV import: transactions added', txImport.added === 2 && txAfter.length === txBefore + 2,
+      JSON.stringify(txImport));
+    const importedTx = txAfter.find(t => t.label === 'Boulangerie');
+    ok(tag + 'CSV import: amount parsed', importedTx && importedTx.amt === -8.9,
+      JSON.stringify(importedTx));
+    ok(tag + 'CSV import: category kept', importedTx && importedTx.cat === 'Alimentation');
+    const txAgain = win.__dashboard.importTransactionsCSV(
+      'Date;Description;Catégorie;Montant;Statut\r\n' +
+      '04 janv.;Boulangerie;Alimentation;-8,90;Effectué\r\n');
+    ok(tag + 'CSV import: duplicates ignored', txAgain.added === 0 && txAgain.skipped === 1,
+      JSON.stringify(txAgain));
+    ok(tag + 'CSV import: no duplicate added',
+      win.__dashboard.getState().transactions.filter(t => t.label === 'Boulangerie').length === 1);
+
+    // Import de transactions : en-têtes anglaises et séparateur virgule.
+    const txEn = win.__dashboard.importTransactionsCSV(
+      'Date,Description,Category,Amount,Status\n2026-02-01,Library,Books,-15.50,Done\n');
+    const enTx = win.__dashboard.getState().transactions.find(t => t.label === 'Library');
+    ok(tag + 'CSV import: english headers accepted', txEn.added === 1 && enTx && enTx.amt === -15.5,
+      JSON.stringify(txEn) + ' ' + JSON.stringify(enTx));
+    ok(tag + 'CSV import: english status kept', enTx && enTx.status === 'Done');
+
+    // Une ligne sans montant lisible est signalée mais n'interrompt pas l'import.
+    const txPartial = win.__dashboard.importTransactionsCSV(
+      'Date;Description;Montant\r\n06 janv.;Sans montant;abc\r\n07 janv.;Valide;-3,00\r\n');
+    ok(tag + 'CSV import: invalid line reported', txPartial.added === 1 && txPartial.errors.length === 1,
+      JSON.stringify(txPartial));
+
+    // Import de tâches : échéance en langage naturel et priorité normalisée.
+    const tasksBefore = win.__dashboard.getState().tasks.length;
+    const taskImport = win.__dashboard.importTasksCSV(
+      'Titre;Priorité;Catégorie;Échéance;Statut\r\n' +
+      'Réviser le chapitre 4;Haute;Cours;demain;À faire\r\n' +
+      'Envoyer le CV;Basse;Perso;2026-03-15;Terminé\r\n');
+    const tasksAfter = win.__dashboard.getState().tasks;
+    ok(tag + 'CSV import: tasks added', taskImport.added === 2 && tasksAfter.length === tasksBefore + 2,
+      JSON.stringify(taskImport));
+    const importedTask = tasksAfter.find(t => t.title === 'Réviser le chapitre 4');
+    ok(tag + 'CSV import: natural due date parsed', importedTask && importedTask.date === isoOf(1),
+      JSON.stringify(importedTask));
+    ok(tag + 'CSV import: priority normalized', importedTask && importedTask.prio === 'high');
+    ok(tag + 'CSV import: status normalized', importedTask && importedTask.status === 'todo');
+    const datedTask = tasksAfter.find(t => t.title === 'Envoyer le CV');
+    ok(tag + 'CSV import: explicit date kept', datedTask && datedTask.date === '2026-03-15',
+      JSON.stringify(datedTask));
+    ok(tag + 'CSV import: done status normalized', datedTask && datedTask.status === 'done');
+    const taskAgain = win.__dashboard.importTasksCSV(
+      'Titre;Priorité;Catégorie;Échéance;Statut\r\n' +
+      'Envoyer le CV;Basse;Perso;2026-03-15;Terminé\r\n');
+    ok(tag + 'CSV import: duplicate task ignored', taskAgain.added === 0 && taskAgain.skipped === 1,
+      JSON.stringify(taskAgain));
+
+    // Fichier vide ou sans en-tête : erreur explicite, aucun crash.
+    const emptyImport = win.__dashboard.importTransactionsCSV('');
+    ok(tag + 'CSV import: empty file handled', emptyImport.added === 0 && emptyImport.errors.length === 1,
+      JSON.stringify(emptyImport));
+
+    // Les boutons d'import CSV sont proposés dans les réglages.
+    await goto(win, doc, '#/overview');
+    const settingsBtn = doc.querySelector('#view-root [data-act="open-settings"]');
+    ok(tag + 'settings: a button opens the settings', !!settingsBtn);
+    click(win, settingsBtn);
+    await new Promise(r => setTimeout(r, 80));
+    const settingsHtml = doc.getElementById('modal-body') ? doc.getElementById('modal-body').innerHTML : '';
+    ok(tag + 'settings: CSV import buttons present',
+      settingsHtml.includes('data-act="import-tx-csv"') && settingsHtml.includes('data-act="import-tasks-csv"'),
+      settingsHtml.slice(0, 120));
+    ok(tag + 'settings: CSV file inputs present',
+      !!doc.getElementById('import-tx-csv-file') && !!doc.getElementById('import-tasks-csv-file'));
+    click(win, doc.querySelector('#modal-overlay [data-act="close-modal"]'));
+
     // --- PWA (application web installable) ---
     const manifestLink = doc.querySelector('link[rel="manifest"]');
     ok(tag + 'manifest linked', !!manifestLink);

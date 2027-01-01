@@ -117,6 +117,12 @@
       return isoDate(addDays(base, delta));
     }
 
+    // Date ISO déjà prête : 2026-03-15
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+      const iso = parseISO(raw);
+      return iso ? isoDate(iso) : null;
+    }
+
     // JJ/MM[/AAAA]
     const numeric = /(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?/.exec(raw);
     // JJ mois [AAAA]
@@ -2145,6 +2151,224 @@
       state.tasks.map(t => [t.title, t.prio, t.tag, t.due, t.date || '', t.status]));
   }
 
+  // --- Import CSV : lecture des exports maison et des fichiers de tableur ---
+
+  /**
+   * Découpe un texte CSV en lignes et en champs.
+   *
+   * Gère le BOM, les guillemets (avec doubles guillemets d'échappement), les
+   * fins de ligne CRLF et détecte le séparateur (`;`, `,` ou tabulation) sur
+   * la première ligne — les tableurs français exportent en `;`, les autres en
+   * `,`.
+   */
+  function parseCSV(text) {
+    const raw = String(text || '').replace(/^﻿/, '');
+    if (!raw.trim()) return [];
+
+    const firstLine = raw.split(/\r?\n/)[0] || '';
+    const counts = { ';': 0, ',': 0, '\t': 0 };
+    let quoted = false;
+    for (const ch of firstLine) {
+      if (ch === '"') quoted = !quoted;
+      else if (!quoted && Object.prototype.hasOwnProperty.call(counts, ch)) counts[ch] += 1;
+    }
+    const delimiter = Object.keys(counts).sort((a, b) => counts[b] - counts[a])[0] || ';';
+
+    const rows = [];
+    let row = [];
+    let field = '';
+    let inQuotes = false;
+    for (let i = 0; i < raw.length; i += 1) {
+      const ch = raw[i];
+      if (inQuotes) {
+        if (ch === '"') {
+          if (raw[i + 1] === '"') { field += '"'; i += 1; }
+          else inQuotes = false;
+        } else field += ch;
+        continue;
+      }
+      if (ch === '"') { inQuotes = true; continue; }
+      if (ch === delimiter) { row.push(field); field = ''; continue; }
+      if (ch === '\r') continue;
+      if (ch === '\n') { row.push(field); rows.push(row); row = []; field = ''; continue; }
+      field += ch;
+    }
+    if (field.length || row.length) { row.push(field); rows.push(row); }
+    // Les lignes entièrement vides ne portent aucune information.
+    return rows.filter(r => r.some(c => String(c).trim() !== ''));
+  }
+
+  /** Retire les diacritiques : « Catégorie » et « Categorie » sont équivalents. */
+  function stripAccents(value) {
+    return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+
+  /** Transforme une matrice CSV en objets indexés par en-tête normalisé. */
+  function csvToObjects(rows) {
+    if (!rows || !rows.length) return [];
+    const normalizeKey = k => stripAccents(k).trim().toLowerCase().replace(/[\s_\-.]/g, '');
+    const headers = rows[0].map(normalizeKey);
+    return rows.slice(1).map(row => {
+      const obj = {};
+      headers.forEach((h, i) => {
+        if (!h) return;
+        obj[h] = String(row[i] === undefined ? '' : row[i]).trim();
+      });
+      return obj;
+    });
+  }
+
+  /** Retrouve la valeur d'une colonne parmi plusieurs alias possibles. */
+  function csvValue(obj, aliases) {
+    const keys = Object.keys(obj || {});
+    for (const alias of aliases) {
+      const wanted = stripAccents(alias).toLowerCase().replace(/[\s_\-.]/g, '');
+      const found = keys.find(k => k === wanted);
+      if (found !== undefined && String(obj[found]).trim() !== '') return String(obj[found]).trim();
+    }
+    return '';
+  }
+
+  /**
+   * Lit un montant quel que soit son format : « -64,80 », « 1 234,56 € »,
+   * « 12.5 », « −42 ». La virgule est traitée comme séparateur décimal si elle
+   * apparaît après le dernier point (convention française).
+   */
+  function parseAmount(value) {
+    let s = String(value === null || value === undefined ? '' : value).trim();
+    if (!s) return NaN;
+    s = s.replace(/−/g, '-').replace(/[^\d,.\-+]/g, '');
+    if (!s || !/[0-9]/.test(s)) return NaN;
+    const lastComma = s.lastIndexOf(',');
+    const lastDot = s.lastIndexOf('.');
+    if (lastComma > lastDot) s = s.replace(/\./g, '').replace(',', '.');
+    else s = s.replace(/,/g, '');
+    const n = Number(s);
+    return Number.isFinite(n) ? n : NaN;
+  }
+
+  /** Normalise une priorité (français ou anglais). */
+  function normalizePriority(value) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (/haute?|élevée?|elevee?|high|urgente?/.test(raw)) return 'high';
+    if (/basse?|faible|low/.test(raw)) return 'low';
+    if (/moyenne?|medium|moyen/.test(raw)) return 'medium';
+    return 'medium';
+  }
+
+  /** Normalise un statut de tâche (français ou anglais). */
+  function normalizeTaskStatus(value) {
+    const raw = String(value || '').trim().toLowerCase();
+    if (/termin|fait|done|completed|completed|achevé|acheve/.test(raw)) return 'done';
+    if (/cours|en cours|in_progress|in progress|progress/.test(raw)) return 'in_progress';
+    return 'todo';
+  }
+
+  /**
+   * Importe des transactions depuis un CSV (export du tableau de bord ou
+   * fichier issu d'un tableur). Les lignes en double sont ignorées afin que
+   * réimporter le même fichier ne crée pas de doublons.
+   */
+  function importTransactionsCSV(text) {
+    const rows = csvToObjects(parseCSV(text));
+    if (!rows.length) return { added: 0, skipped: 0, errors: ['Fichier vide ou sans en-tête lisible.'] };
+
+    const added = [];
+    const errors = [];
+    let skipped = 0;
+    rows.forEach((row, index) => {
+      const line = index + 2;
+      const label = csvValue(row, ['description', 'libelle', 'label', 'nom', 'intitule']);
+      const rawAmount = csvValue(row, ['montant', 'amount', 'amt', 'valeur']);
+      const amt = parseAmount(rawAmount);
+      if (!label && Number.isNaN(amt)) { skipped += 1; return; }
+      if (Number.isNaN(amt)) {
+        errors.push(`Ligne ${line} : montant illisible (« ${rawAmount} »).`);
+        return;
+      }
+      const date = csvValue(row, ['date', 'jour', 'datedeloperation', 'datedoperation']);
+      const cat = csvValue(row, ['categorie', 'category', 'cat', 'type']) || 'Divers';
+      const status = csvValue(row, ['statut', 'status']) || 'Effectué';
+      const duplicate = (state.transactions || []).some(t =>
+        String(t.label).trim() === label && Math.abs(Number(t.amt) - amt) < 0.005 && (!date || String(t.date) === date)
+      );
+      if (duplicate) { skipped += 1; return; }
+      added.push({
+        id: 'tx_imp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+        label: label || 'Sans libellé',
+        date: date || getShortDateLabel(),
+        cat,
+        amt,
+        status
+      });
+    });
+
+    state.transactions = (added || []).concat(state.transactions || []);
+    return { added: added.length, skipped, errors };
+  }
+
+  /**
+   * Importe des tâches depuis un CSV. La colonne « Date » est prioritaire ;
+   * à défaut, l'échéance est interprétée en langage naturel.
+   */
+  function importTasksCSV(text) {
+    const rows = csvToObjects(parseCSV(text));
+    if (!rows.length) return { added: 0, skipped: 0, errors: ['Fichier vide ou sans en-tête lisible.'] };
+
+    const added = [];
+    const errors = [];
+    let skipped = 0;
+    rows.forEach((row, index) => {
+      const line = index + 2;
+      const title = csvValue(row, ['titre', 'title', 'tache', 'nom', 'intitule']);
+      if (!title) { skipped += 1; return; }
+      const rawDate = csvValue(row, ['date', 'datedue', 'dateexacte', 'datedeecheance']);
+      const rawDue = csvValue(row, ['echeance', 'due', 'echeancier']);
+      const date = (rawDate && parseISO(rawDate) ? rawDate : '') || parseNaturalDate(rawDate) || parseNaturalDate(rawDue) || todayISO();
+      const due = rawDue || naturalDueLabel(date);
+      const duplicate = (state.tasks || []).some(t => t.title === title && String(t.date) === date);
+      if (duplicate) { skipped += 1; return; }
+      added.push({
+        id: 't_imp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+        title,
+        prio: normalizePriority(csvValue(row, ['priorite', 'priority', 'prio'])),
+        tag: csvValue(row, ['categorie', 'category', 'tag', 'etiquette']) || 'Général',
+        due,
+        date,
+        status: normalizeTaskStatus(csvValue(row, ['statut', 'status', 'etat'])),
+        createdAt: new Date().toLocaleDateString('fr-FR')
+      });
+    });
+
+    state.tasks = (added || []).concat(state.tasks || []);
+    return { added: added.length, skipped, errors };
+  }
+
+  /** Lit un fichier CSV et l'importe (transactions ou tâches). */
+  function importCSVFile(file, kind) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const text = String(reader.result || '');
+      let result;
+      try {
+        result = kind === 'tasks' ? importTasksCSV(text) : importTransactionsCSV(text);
+      } catch (e) {
+        toast('Fichier CSV illisible : ' + ((e && e.message) || 'erreur'));
+        return;
+      }
+      saveState();
+      closeModal();
+      render({ animate: false });
+      const parts = [];
+      if (result.added) parts.push(result.added + (kind === 'tasks' ? ' tâche(s)' : ' transaction(s)') + ' importée(s)');
+      if (result.skipped) parts.push(result.skipped + ' doublon(s) ignoré(s)');
+      if (result.errors && result.errors.length) parts.push(result.errors.length + ' ligne(s) en erreur');
+      toast(parts.length ? parts.join(' · ') : 'Aucune ligne importable dans ce fichier');
+    };
+    reader.readAsText(file);
+  }
+
   /** Construit le contenu iCalendar (.ics) à partir des événements. */
   function buildICS() {
     const pad = n => String(n).padStart(2, '0');
@@ -2451,8 +2675,12 @@
     if (b) { const input = document.getElementById('import-ics-file'); if (input) input.click(); return; }
     b = act('export-tx-csv');
     if (b) { exportTransactionsCSV(); return; }
+    b = act('import-tx-csv');
+    if (b) { const input = document.getElementById('import-tx-csv-file'); if (input) input.click(); return; }
     b = act('export-tasks-csv');
     if (b) { exportTasksCSV(); return; }
+    b = act('import-tasks-csv');
+    if (b) { const input = document.getElementById('import-tasks-csv-file'); if (input) input.click(); return; }
     b = act('close-modal');
     if (b) { closeModal(); return; }
 
@@ -2788,10 +3016,14 @@
             <button class="btn sm" data-act="export-ics" type="button">${ICONS.cal} Calendrier (.ics)</button>
             <button class="btn sm" data-act="import-ics" type="button">${ICONS.upload} Importer (.ics)</button>
             <button class="btn sm" data-act="export-tx-csv" type="button">${ICONS.download} Transactions (.csv)</button>
+            <button class="btn sm" data-act="import-tx-csv" type="button">${ICONS.upload} Importer (.csv)</button>
             <button class="btn sm" data-act="export-tasks-csv" type="button">${ICONS.download} Tâches (.csv)</button>
+            <button class="btn sm" data-act="import-tasks-csv" type="button">${ICONS.upload} Importer (.csv)</button>
           </div>
           <input type="file" id="import-ics-file" accept="text/calendar,.ics" style="display:none">
-          <div class="settings-hint">Le format .ics est lu par Google Agenda, Apple Calendrier et Outlook ; le CSV s'ouvre dans tout tableur.</div>
+          <input type="file" id="import-tx-csv-file" accept="text/csv,.csv,.txt" style="display:none">
+          <input type="file" id="import-tasks-csv-file" accept="text/csv,.csv,.txt" style="display:none">
+          <div class="settings-hint">Le format .ics est lu par Google Agenda, Apple Calendrier et Outlook ; le CSV s'ouvre dans tout tableur et se réimporte ici (séparateur <code>;</code> ou <code>,</code> accepté).</div>
         </div>`
     };
     const submitLabel = {
@@ -3281,6 +3513,8 @@
     if (e.target && e.target.id === 'fx-target') refreshFxConverter();
     if (e.target && e.target.id === 'import-file') importData(e.target.files && e.target.files[0]);
     if (e.target && e.target.id === 'import-ics-file') importCalendarICS(e.target.files && e.target.files[0]);
+    if (e.target && e.target.id === 'import-tx-csv-file') importCSVFile(e.target.files && e.target.files[0], 'transactions');
+    if (e.target && e.target.id === 'import-tasks-csv-file') importCSVFile(e.target.files && e.target.files[0], 'tasks');
   });
 
   // Le minuteur tourne independently du rendu : seul le compteur est mis à jour.
@@ -3419,6 +3653,13 @@
     parseNaturalWhen,
     exportCalendarICS,
     exportTransactionsCSV,
-    exportTasksCSV
+    exportTasksCSV,
+    parseCSV,
+    csvToObjects,
+    parseAmount,
+    normalizePriority,
+    normalizeTaskStatus,
+    importTransactionsCSV,
+    importTasksCSV
   };
 })();
