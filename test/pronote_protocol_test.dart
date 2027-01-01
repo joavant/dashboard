@@ -32,6 +32,32 @@ void main() {
       expect(PronoteCrypto.unhex(PronoteCrypto.hex(bytes)), bytes);
     });
 
+    test('AES-128 : vecteur FIPS-197 (bloc unique)', () {
+      final key = PronoteCrypto.unhex('000102030405060708090a0b0c0d0e0f');
+      final plain = PronoteCrypto.unhex('00112233445566778899aabbccddeeff');
+      final expected = '69c4e0d86a7b0430d8cdb78070b4c55a';
+      expect(
+        PronoteCrypto.hex(Aes128.encryptBlock(plain, Aes128.expandKey(key))),
+        expected,
+      );
+      expect(
+        PronoteCrypto.hex(Aes128.decryptBlock(
+          PronoteCrypto.unhex(expected),
+          Aes128.expandKey(key),
+        )),
+        '00112233445566778899aabbccddeeff',
+      );
+    });
+
+    test('AES-128-CBC : vecteur NIST SP 800-38A', () {
+      final key = PronoteCrypto.unhex('2b7e151628aed2a6abf7158809cf4f3c');
+      final iv = PronoteCrypto.unhex('000102030405060708090a0b0c0d0e0f');
+      final plain = PronoteCrypto.unhex('6bc1bee22e409f96e93d7e117393172a');
+      final expected = '7649abac8119b246cee98e9b12e9197d8964e0b149c10b7b682e6e39aaeb731c';
+      expect(PronoteCrypto.hex(Aes128.cbcEncrypt(key, iv, plain)), expected);
+      expect(Aes128.cbcDecrypt(key, iv, PronoteCrypto.unhex(expected)), plain);
+    });
+
     test('AES-CBC : chiffrement puis déchiffrement', () {
       final key = List<int>.generate(16, (i) => i + 1);
       final iv = List<int>.generate(16, (i) => i + 40);
@@ -174,8 +200,8 @@ void main() {
         url: 'https://demo.index-education.net/pronote',
         client: client,
       );
-      expect(
-        () => session.call('FonctionTest', client: client),
+      await expectLater(
+        session.call('FonctionTest', client: client),
         throwsA(isA<PronoteException>()),
       );
     });

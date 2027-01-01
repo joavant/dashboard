@@ -70,8 +70,8 @@ class PronoteClient {
     final identity = await _identify(session, username);
     final user = username;
     final secret = password;
-    final effectiveUser = identity.modeCompLog == 1 ? user.toLowerCase() : user;
-    final effectiveSecret = identity.modeCompMdp == 1 ? secret.toLowerCase() : secret;
+    final effectiveUser = identity.modeCompLog ? user.toLowerCase() : user;
+    final effectiveSecret = identity.modeCompMdp ? secret.toLowerCase() : secret;
     final key = _middlewareKey(effectiveUser, effectiveSecret, identity.alea);
     final challenge = _solveChallenge(session, identity.challenge, key);
     await _authenticate(session, challenge, key);

@@ -46,8 +46,8 @@ enum PronoteAccountKind {
 }
 
 /// Noms des champs du protocole, qui ont évolué avec les versions de Pronote.
-class _ApiProperties {
-  const _ApiProperties({
+class PronoteApiProperties {
+  const PronoteApiProperties({
     required this.data,
     required this.orderNumber,
     required this.requestId,
@@ -63,9 +63,9 @@ class _ApiProperties {
   final String session;
   final String signature;
 
-  static _ApiProperties forVersion(List<int> version) {
+  static PronoteApiProperties forVersion(List<int> version) {
     if (_isAtLeast(version, 2025, 1, 3)) {
-      return const _ApiProperties(
+      return const PronoteApiProperties(
         data: 'data',
         orderNumber: 'no',
         requestId: 'id',
@@ -75,7 +75,7 @@ class _ApiProperties {
       );
     }
     if (_isAtLeast(version, 2024, 3, 9)) {
-      return const _ApiProperties(
+      return const PronoteApiProperties(
         data: 'data',
         orderNumber: 'numeroOrdre',
         requestId: 'nom',
@@ -84,7 +84,7 @@ class _ApiProperties {
         signature: 'Signature',
       );
     }
-    return const _ApiProperties(
+    return const PronoteApiProperties(
       data: 'donnees',
       orderNumber: 'numeroOrdre',
       requestId: 'nom',
@@ -244,7 +244,7 @@ class PronoteSession {
   /// Identifiant « appareil » (utilisé par les demandes de connexion mobile).
   final String deviceUuid = _randomUuid();
 
-  _ApiProperties get properties => _ApiProperties.forVersion(version);
+  PronoteApiProperties get properties => PronoteApiProperties.forVersion(version);
 
   static List<int> _randomBytes(int length) {
     final random = Random.secure();
@@ -271,18 +271,18 @@ class PronoteSession {
       value = 'https://$value';
     }
     final uri = Uri.parse(value);
-    var path = uri.path;
-    if (path.endsWith('.html')) {
-      path = path.substring(0, path.length - 5);
+    // Le dernier segment correspond à la page de connexion (« eleve.html ») :
+    // on le retire pour obtenir la racine de l'espace.
+    final segments = uri.path.split('/').where((s) => s.isNotEmpty).toList();
+    if (segments.isNotEmpty && segments.last.contains('.html')) {
+      segments.removeLast();
     }
-    while (path.endsWith('/')) {
-      path = path.substring(0, path.length - 1);
-    }
+    final path = segments.join('/');
     final normalized = Uri(
       scheme: uri.scheme,
       host: uri.host,
       port: uri.hasPort ? uri.port : null,
-      path: path,
+      path: path.isEmpty ? '' : '/$path',
     ).toString();
     return normalized.endsWith('/') ? normalized.substring(0, normalized.length - 1) : normalized;
   }
@@ -362,7 +362,8 @@ class PronoteSession {
   static Map<String, dynamic> parseStart(String html) {
     final cleaned = html.replaceAll(' ', '').replaceAll('\n', '').replaceAll('\r', '');
     final from = cleaned.indexOf('Start(');
-    final to = cleaned.indexOf(')}catch');
+    var to = cleaned.indexOf(')}catch');
+    if (to < 0) to = cleaned.indexOf('})catch');
     if (from < 0 || to < 0 || to <= from) {
       throw PronoteException('Session Pronote introuvable dans la page.',
           kind: PronoteErrorKind.pageUnavailable);
@@ -512,11 +513,8 @@ class PronoteSession {
       throw PronoteException(message.isEmpty ? title : '$title — $message', kind: PronoteErrorKind.server);
     }
 
-    var data = map[props.secureData];
-    if (data == null) {
-      // Certaines versions.rename le champ : on accepte les variantes connues.
-      data = map['donneesSec'] ?? map['dataSec'];
-    }
+    // Certaines versions renvoient le champ : on accepte les variantes connues.
+    var data = map[props.secureData] ?? map['donneesSec'] ?? map['dataSec'];
     if (data == null) {
       throw PronoteException('Réponse Pronote vide (fonction « $name »).', kind: PronoteErrorKind.server);
     }

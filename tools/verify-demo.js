@@ -55,6 +55,27 @@ async function loadPage(port, entry, opts = {}) {
         });
       }
       win.Element.prototype.scrollIntoView = function () {};
+      // Réseau simulé : prix crypto « en direct » + échec de Pronote.
+      win.fetch = async (url) => {
+        const target = String(url);
+        if (target.indexOf('coingecko') >= 0) {
+          return {
+            ok: true, status: 200,
+            json: async () => ({
+              bitcoin: { usd: 100000, usd_24h_change: 1.5 },
+              ethereum: { usd: 4000, usd_24h_change: -0.5 },
+              solana: { usd: 200, usd_24h_change: 2.5 },
+              'usd-coin': { usd: 1, usd_24h_change: 0.01 }
+            })
+          };
+        }
+        return { ok: false, status: 0, text: async () => '', json: async () => ({}) };
+      };
+      if (opts.offline) {
+        // Aucun réseau : la démo doit rester utilisable avec les dernières
+        // valeurs connues.
+        win.fetch = async () => { throw new Error('NetworkError: Failed to fetch'); };
+      }
     }
   });
   await new Promise(r => setTimeout(r, 450));
@@ -225,6 +246,35 @@ async function main() {
     ok(tag + 'full Pronote subject names rendered', doc.querySelector('#view-root').textContent.includes('Informatique & Numérique'));
     ok(tag + 'homework checkbox present', doc.querySelectorAll('[data-act="toggle-hw"]').length >= 4);
 
+    // --- Client Pronote embarqué (protocole appelfonction) ---
+    ok(tag + 'PronoteWeb client loaded', !!win.PronoteWeb);
+    ok(tag + 'PronoteWeb exposes protocol helpers',
+      ['md5Hex', 'cleanUrl', 'extractStart', 'apiProperties', 'PronoteClient'].every(k => typeof win.PronoteWeb[k] === 'function'));
+    ok(tag + 'PronoteWeb MD5 matches reference vector', win.PronoteWeb.md5Hex('abc') === '900150983cd24fb0d6963f7d28e17f72');
+    ok(tag + 'PronoteWeb cleanUrl strips the login page', win.PronoteWeb.cleanUrl('https://demo.index-education.net/pronote/eleve.html') === 'https://demo.index-education.net/pronote');
+    ok(tag + 'PronoteWeb extracts the session payload',
+      win.PronoteWeb.extractStart('>PRONOTE 2024.3.9 Start({h:123456,a:3,sCrA:false,sCoA:false})}catch(e){}').h === 123456);
+    ok(tag + 'PronoteWeb handles the 2025 protocol fields', win.PronoteWeb.apiProperties([2025, 1, 3]).secureData === 'dataSec');
+    ok(tag + 'PronoteWeb handles the legacy protocol fields', win.PronoteWeb.apiProperties([2020, 0, 0]).secureData === 'donneesSec');
+
+    // --- Connexion Pronote (modale) ---
+    ok(tag + 'Pronote connection banner visible', doc.querySelector('#view-root').textContent.includes('mode démonstration'));
+    click(win, doc.querySelector('#view-root [data-act="open-pronote-connect"]'));
+    ok(tag + 'Pronote connect modal opens', doc.getElementById('modal-overlay').classList.contains('open'));
+    ok(tag + 'Pronote connect modal has url/login/password/proxy fields',
+      !!doc.getElementById('m-pn-url') && !!doc.getElementById('m-pn-user') &&
+      !!doc.getElementById('m-pn-pass') && !!doc.getElementById('m-pn-proxy'));
+    click(win, doc.querySelector('#modal-overlay [data-act="close-modal"]'));
+    ok(tag + 'Pronote connect modal closes', !doc.getElementById('modal-overlay').classList.contains('open'));
+
+    // --- Prix crypto en direct ---
+    await goto(win, doc, '#/crypto');
+    const liveState = win.__dashboard.getState();
+    ok(tag + 'live crypto prices applied', liveState.cryptoPositions.find(p => p.sym === 'BTC').price === 100000);
+    ok(tag + 'crypto live badge displayed', doc.querySelector('#view-root').textContent.includes('Prix en direct'));
+    ok(tag + 'crypto refresh button present', !!doc.querySelector('#view-root [data-act="refresh-crypto"]'));
+    ok(tag + 'crypto live status persisted', !!liveState.cryptoLive && liveState.cryptoLive.source === 'coingecko');
+
     // Glass intensity & rail toggles
     click(win, doc.getElementById('toggle-glass-btn'));
     ok(tag + 'glass intensity toggle works', doc.documentElement.hasAttribute('data-glass'));
@@ -269,6 +319,17 @@ async function main() {
     dom.window.close();
   }
 
+  // Hors ligne : le module crypto reste utilisable avec les dernières valeurs
+  {
+    const { dom, win, doc, errors } = await loadPage(port, 'index.html', { offline: true });
+    const tag = 'offline: ';
+    ok(tag + 'no uncaught error when the network fails', errors.filter(e => !/Failed to fetch|NetworkError/i.test(e)).length === 0, errors.join(' | '));
+    await goto(win, doc, '#/crypto');
+    ok(tag + 'crypto view still renders', doc.querySelectorAll('#view-root .card').length >= 2);
+    ok(tag + 'offline status displayed', doc.querySelector('#view-root').textContent.includes('Hors ligne') || doc.querySelector('#view-root').textContent.includes('démonstration'));
+    dom.window.close();
+  }
+
   // Quota de stockage dépassé : toast au lieu d'une exception
   {
     const { dom, win, doc, errors } = await loadPage(port, 'index.html', { failStorage: true });
@@ -287,5 +348,8 @@ async function main() {
     process.exitCode = 1;
   }
   server.close();
+  // Les fenêtres jsdom fermées peuvent laisser des minuteries actives :
+  // on termineexplicitement le processus une fois le rapport imprimé.
+  process.exit(process.exitCode || 0);
 }
-main().catch(e => { console.error(e); server.close(); process.exitCode = 1; });
+main().catch(e => { console.error(e); server.close(); process.exit(1); });

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass.dart';
 import '../data/pronote_connection.dart';
-import '../data/pronote_protocol.dart';
 
 /// Feuille de connexion au service Pronote.
 ///

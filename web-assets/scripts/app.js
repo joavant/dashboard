@@ -23,7 +23,8 @@
     up: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>',
     down: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
     cal: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
-    water: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5C9 7 5 10.8 5 14.5a7 7 0 0 0 14 0c0-3.7-4-7.5-7-12z"/></svg>'
+    water: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5C9 7 5 10.8 5 14.5a7 7 0 0 0 14 0c0-3.7-4-7.5-7-12z"/></svg>',
+    lock: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>'
   };
 
   // --- Initial / Persistent State ---
@@ -98,7 +99,13 @@
     ],
     taskFilterPrio: 'all',
     taskFilterTag: 'all',
-    tasksViewMode: 'list'
+    tasksViewMode: 'list',
+    settings: { proxy: '', cryptoLive: true, autoRefreshMin: 15 },
+    cryptoLive: { updatedAt: null, source: 'seed', error: null },
+    pronote: {
+      connected: false, student: '', establishment: '', className: '',
+      updatedAt: null, error: null, step: '', url: '', username: ''
+    }
   };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
@@ -115,6 +122,9 @@
     s.financeAccounts.forEach((a, i) => { if (!a.id) a.id = 'acc' + (i + 1); });
     if (typeof s.waterGlasses !== 'number') s.waterGlasses = DEFAULT_STATE.waterGlasses;
     if (typeof s.calorieTarget !== 'number') s.calorieTarget = DEFAULT_STATE.calorieTarget;
+    s.settings = Object.assign({}, clone(DEFAULT_STATE.settings), s.settings || {});
+    s.cryptoLive = Object.assign({}, clone(DEFAULT_STATE.cryptoLive), s.cryptoLive || {});
+    s.pronote = Object.assign({}, clone(DEFAULT_STATE.pronote), s.pronote || {});
     return s;
   }
 
@@ -545,7 +555,14 @@
       </div>
 
       <div class="card glass">
-        <div class="card-head"><h2>Positions d'actifs</h2><button class="btn sm" data-act="open-new-crypto">${ICONS.plus} Ajouter un actif</button></div>
+        <div class="card-head">
+          <h2>Positions d'actifs</h2>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+            <span class="badge ${state.cryptoLive && state.cryptoLive.error ? 'down' : 'up'}">${ICONS.sync} ${escapeHtml(cryptoLiveLabel())}</span>
+            <button class="btn sm" data-act="refresh-crypto">${ICONS.sync} Actualiser</button>
+            <button class="btn sm" data-act="open-new-crypto">${ICONS.plus} Ajouter un actif</button>
+          </div>
+        </div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Actif</th><th class="num">Prix Unitaire</th><th class="num">Var. 24h</th><th class="num">Quantité</th><th class="num">Valeur USD</th><th>Tendance</th><th class="num">Alerte</th></tr></thead>
@@ -565,6 +582,119 @@
         </div>
       </div>
     `;
+  }
+
+
+  // --- Live crypto (CoinGecko) : prix réels, cache local et repli hors ligne ---
+  const COIN_IDS = { BTC: 'bitcoin', ETH: 'ethereum', SOL: 'solana', USDC: 'usd-coin' };
+  const COIN_NAMES = { bitcoin: 'Bitcoin', ethereum: 'Ethereum', solana: 'Solana', 'usd-coin': 'USD Coin' };
+
+  function cryptoLiveLabel() {
+    const live = state.cryptoLive || {};
+    if (live.error) return 'Hors ligne · ' + live.error;
+    if (!live.updatedAt) return 'Prix de démonstration';
+    const mins = Math.max(0, Math.round((Date.now() - live.updatedAt) / 60000));
+    if (mins < 1) return 'Prix en direct · actualisé à l\'instant';
+    if (mins < 60) return 'Prix en direct · actualisé il y a ' + mins + ' min';
+    return 'Prix en direct · actualisé il y a ' + Math.round(mins / 60) + ' h';
+  }
+
+  async function fetchLiveCrypto(silent) {
+    if (!state.settings.cryptoLive) return false;
+    if (typeof fetch !== 'function') {
+      if (!silent) toast('Ce navigateur ne permet pas les requêtes réseau directes.');
+      return false;
+    }
+    try {
+      const ids = Object.keys(COIN_IDS).map(sym => COIN_IDS[sym]).join(',');
+      const res = await fetch('https://api.coingecko.com/api/v3/simple/price?ids=' + ids + '&vs_currencies=usd&include_24hr_change=true');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      let updated = 0;
+      state.cryptoPositions.forEach(p => {
+        const id = COIN_IDS[String(p.sym || '').toUpperCase()];
+        if (!id || !data[id]) return;
+        const quote = data[id];
+        if (typeof quote.usd === 'number' && quote.usd > 0) { p.price = quote.usd; updated++; }
+        if (typeof quote.usd_24h_change === 'number') p.chg = quote.usd_24h_change;
+        if (id === 'usd-coin') p.hist = p.hist.slice(-5).concat([quote.usd || p.price]);
+      });
+      state.cryptoLive = { updatedAt: Date.now(), source: 'coingecko', error: null };
+      saveState();
+      render({ animate: false });
+      if (!silent) toast(updated ? 'Prix mis à jour (CoinGecko)' : 'Aucun prix mis à jour');
+      return true;
+    } catch (e) {
+      const message = (e && e.message) || 'Réseau indisponible';
+      state.cryptoLive = {
+        updatedAt: (state.cryptoLive || {}).updatedAt || null,
+        source: (state.cryptoLive || {}).source || 'seed',
+        error: message
+      };
+      saveState();
+      render({ animate: false });
+      if (!silent) toast('Actualisation impossible : ' + message);
+      return false;
+    }
+  }
+
+  // --- Connexion Pronote --------------------------------------------------
+  function currentSchoolWeek() {
+    const now = new Date();
+    const year = now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1;
+    let first = new Date(year, 8, 1);
+    while (first.getDay() !== 1) first = new Date(year, 8, first.getDate() + 1);
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    monday.setDate(monday.getDate() - (monday.getDay() - 1));
+    const week = 1 + Math.round((monday - first) / 604800000);
+    return week < 1 ? 1 : week;
+  }
+
+  async function connectPronote(url, username, password) {
+    const api = window.PronoteWeb;
+    if (!api) {
+      toast('Client Pronote indisponible (scripts/pronote.js).');
+      return false;
+    }
+    state.pronote = Object.assign({}, state.pronote, { error: null, step: 'Ouverture de la session…' });
+    render({ animate: false });
+    const client = new api.PronoteClient({
+      proxy: state.settings.proxy || '',
+      onStep: step => { state.pronote = Object.assign({}, state.pronote, { step: step }); render({ animate: false }); }
+    });
+    try {
+      const account = await client.login({ url: url, username: username, password: password });
+      const week = currentSchoolWeek();
+      const homework = await client.fetchHomework(account.session, week);
+      const schedule = await client.fetchTimetable(account.session, account.resource, week);
+      state.pronoteHomework = homework;
+      state.pronoteSchedule = schedule;
+      state.pronote = {
+        connected: true, student: account.studentName, establishment: account.establishment,
+        className: account.className, updatedAt: Date.now(), error: null, step: '',
+        url: url, username: username
+      };
+      saveState();
+      render({ animate: false });
+      toast('Pronote connecté : ' + account.establishment);
+      return true;
+    } catch (e) {
+      const message = (e && e.message) || 'Connexion impossible';
+      state.pronote = Object.assign({}, state.pronote, { connected: false, error: message, step: '' });
+      saveState();
+      render({ animate: false });
+      toast('Connexion Pronote impossible : ' + message);
+      return false;
+    }
+  }
+
+  function disconnectPronote() {
+    state.pronote = Object.assign({}, clone(DEFAULT_STATE.pronote));
+    state.pronoteHomework = clone(DEFAULT_STATE.pronoteHomework);
+    state.pronoteSchedule = clone(DEFAULT_STATE.pronoteSchedule);
+    saveState();
+    render({ animate: false });
+    toast('Déconnexion Pronote · retour aux données de démonstration');
   }
 
   // --- 4. CALORIES ---
@@ -651,8 +781,31 @@
     const { index: nextIdx } = getNextClass();
     const avg = state.pronoteGrades.length
       ? state.pronoteGrades.reduce((s, g) => s + g.avg, 0) / state.pronoteGrades.length : 0;
+    const pronote = state.pronote || {};
+    const syncLabel = pronote.updatedAt
+      ? 'synchronisé ' + new Date(pronote.updatedAt).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' })
+      : '';
 
     return `
+      <div class="card glass" style="margin-bottom:14px">
+        <div class="card-head">
+          <div>
+            <h2>${pronote.connected ? escapeHtml(pronote.establishment || 'Établissement') : 'Pronote · mode démonstration'}</h2>
+            <div style="font-size:12.5px;color:var(--text-3);">${pronote.connected
+              ? escapeHtml([pronote.student, pronote.className, syncLabel].filter(Boolean).join(' · '))
+              : 'Connectez votre espace élève pour afficher vos devoirs, votre emploi du temps et vos moyennes réels.'}</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+            ${pronote.connected
+              ? `<button class="btn sm" data-act="pronote-refresh">${ICONS.sync} Synchroniser</button>
+                 <button class="btn sm ghost" data-act="pronote-disconnect">Déconnexion</button>`
+              : `<button class="btn sm primary" data-act="open-pronote-connect">${ICONS.lock} Se connecter</button>`}
+          </div>
+        </div>
+        ${pronote.error ? `<div class="badge down" style="margin-top:10px">${escapeHtml(pronote.error)}</div>` : ''}
+        ${pronote.step ? `<div class="badge" style="margin-top:10px">${escapeHtml(pronote.step)}</div>` : ''}
+      </div>
+
       <div class="grid row-2">
         <div class="card glass">
           <div class="card-head"><h2>Emploi du temps du jour</h2><div class="chips"><span class="chip on">${escapeHtml(getTodayLabel())}</span></div></div>
@@ -965,6 +1118,14 @@
     }
     b = act('alert-crypto');
     if (b) { toast(`Alerte programmée sur ${b.dataset.sym} (+/- 5%)`); return; }
+    b = act('refresh-crypto');
+    if (b) { fetchLiveCrypto(false); return; }
+    b = act('open-pronote-connect');
+    if (b) { openModal('pronote'); return; }
+    b = act('pronote-refresh');
+    if (b) { openModal('pronote'); return; }
+    b = act('pronote-disconnect');
+    if (b) { disconnectPronote(); return; }
     b = act('close-modal');
     if (b) { closeModal(); return; }
 
@@ -995,7 +1156,9 @@
     if (e.target.closest('#sync-btn')) {
       const btn = document.getElementById('sync-btn');
       if (btn) { btn.style.transform = 'rotate(180deg)'; btn.style.transition = 'transform 0.5s ease';
-        setTimeout(() => { btn.style.transform = ''; toast('Données synchronisées avec succès'); }, 500); }
+        setTimeout(() => { btn.style.transform = ''; }, 500); }
+      fetchLiveCrypto(true);
+      toast('Actualisation des services…');
       return;
     }
   });
@@ -1017,7 +1180,8 @@
   // --- Modals Controller ---
   const MODAL_TITLES = {
     task: 'Nouvelle Tâche', meal: 'Ajouter un aliment / repas', tx: 'Nouvelle Transaction',
-    goal: 'Nouvel Objectif d’épargne', hw: 'Nouveau Devoir Pronote', crypto: 'Ajouter une position Crypto'
+    goal: 'Nouvel Objectif d’épargne', hw: 'Nouveau Devoir Pronote', crypto: 'Ajouter une position Crypto',
+    pronote: 'Connexion Pronote'
   };
 
   function openModal(type) {
@@ -1069,9 +1233,17 @@
         <div class="frow">
           <div><label class="flabel" for="m-c-price">Prix unitaire ($)</label><input class="input" id="m-c-price" type="number" min="0.0001" step="0.01" value="38.50"></div>
           <div><label class="flabel" for="m-c-qty">Quantité</label><input class="input" id="m-c-qty" type="number" min="0.0001" step="0.001" value="12"></div>
-        </div>`
+        </div>`,
+      pronote: `
+        <div><label class="flabel" for="m-pn-url">Adresse de l'espace élève</label><input class="input" id="m-pn-url" placeholder="https://mon-etablissement.index-education.net/pronote" value="${escapeHtml((state.pronote && state.pronote.url) || 'https://demo.index-education.net/pronote')}"></div>
+        <div class="frow">
+          <div><label class="flabel" for="m-pn-user">Identifiant</label><input class="input" id="m-pn-user" placeholder="prenom.nom" value="${escapeHtml((state.pronote && state.pronote.username) || '')}" autofocus></div>
+          <div><label class="flabel" for="m-pn-pass">Mot de passe</label><input class="input" id="m-pn-pass" type="password" placeholder="Mot de passe Pronote" autocomplete="off"></div>
+        </div>
+        <div><label class="flabel" for="m-pn-proxy">Proxy Pronote (optionnel)</label><input class="input" id="m-pn-proxy" placeholder="http://localhost:8787/pronote" value="${escapeHtml((state.settings && state.settings.proxy) || '')}"></div>
+        <p style="font-size:12px;color:var(--text-3);margin:12px 0 0;line-height:1.55">Les identifiants ne quittent votre navigateur que pour votre établissement. Les serveurs Pronote refusant les appels inter-origines, renseignez ici un proxy local (<code>node tools/pronote-proxy.mjs</code>) pour activer la connexion depuis le navigateur.</p>`
     };
-    const submitLabel = { task: 'Enregistrer', meal: 'Ajouter au journal', tx: 'Enregistrer', goal: 'Créer', hw: 'Ajouter', crypto: "Ajouter l'actif" }[type];
+    const submitLabel = { task: 'Enregistrer', meal: 'Ajouter au journal', tx: 'Enregistrer', goal: 'Créer', hw: 'Ajouter', crypto: "Ajouter l'actif", pronote: 'Se connecter' }[type];
 
     body.innerHTML = `
       <h3 id="modal-title">${escapeHtml(MODAL_TITLES[type] || '')}</h3>
@@ -1132,6 +1304,19 @@
       if (!sym || !name || !(price > 0) || !(qty > 0)) return focusInvalid(!sym ? 'm-c-sym' : !name ? 'm-c-name' : !(price > 0) ? 'm-c-price' : 'm-c-qty');
       state.cryptoPositions.push({ id: sym.toLowerCase(), name, sym, price, chg: 1.25, qty, cost: price * 0.9, hist: [price * 0.95, price * 0.98, price] });
       toast(`Position ${sym} ajoutée`);
+    } else if (type === 'pronote') {
+      const url = (val('m-pn-url') || '').trim();
+      const user = (val('m-pn-user') || '').trim();
+      const pass = val('m-pn-pass') || '';
+      const proxy = (val('m-pn-proxy') || '').trim();
+      if (!url) return focusInvalid('m-pn-url');
+      if (!user) return focusInvalid('m-pn-user');
+      if (!pass) return focusInvalid('m-pn-pass');
+      state.settings.proxy = proxy;
+      saveState();
+      closeModal();
+      connectPronote(url, user, pass);
+      return;
     }
     saveState();
     closeModal();
@@ -1167,7 +1352,10 @@
     { label: 'Ajouter une transaction bancaire', hint: 'Action', k: 'N X', act: () => openModal('tx') },
     { label: 'Ajouter une position crypto', hint: 'Action', k: 'N A', act: () => openModal('crypto') },
     { label: 'Bascule Liste / Kanban des tâches', hint: 'Préférence', k: 'V K', act: () => { state.tasksViewMode = state.tasksViewMode === 'list' ? 'kanban' : 'list'; saveState(); navigateTo('tasks'); toast(`Vue ${state.tasksViewMode === 'list' ? 'Liste' : 'Kanban'}`); } },
-    { label: 'Bascule effet verre liquide (Subtil / Profond)', hint: 'Préférence', k: 'T G', act: toggleGlassMode }
+    { label: 'Bascule effet verre liquide (Subtil / Profond)', hint: 'Préférence', k: 'T G', act: toggleGlassMode },
+    { label: 'Actualiser les prix crypto (CoinGecko)', hint: 'Action', k: 'R P', act: () => fetchLiveCrypto(false) },
+    { label: 'Se connecter à Pronote', hint: 'Action', k: 'N P', act: () => openModal('pronote') },
+    { label: 'Déconnexion Pronote', hint: 'Action', k: 'D P', act: disconnectPronote }
   ];
   let paletteMatches = [];
   let paletteIndex = 0;
@@ -1359,6 +1547,14 @@
   applyRailMode();
   render();
   initAmbientField();
+
+  // Rafraîchissement automatique des prix (silencieux : la démo reste
+  // utilisable hors ligne avec les dernières valeurs connues).
+  if (state.settings.cryptoLive) {
+    fetchLiveCrypto(true);
+    const minutes = Math.max(1, parseInt(state.settings.autoRefreshMin, 10) || 15);
+    window.setInterval(() => fetchLiveCrypto(true), minutes * 60000);
+  }
 
   // Expose a minimal read-only hook for automated verification
   window.__dashboard = { getState: () => state, getView: () => currentView };

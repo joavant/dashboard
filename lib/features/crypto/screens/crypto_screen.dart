@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/state/dashboard_state.dart';
 import '../../../core/state/models.dart';
+import '../data/crypto_live.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/state_view.dart';
@@ -22,6 +23,7 @@ class CryptoScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return DashboardView(
       builder: (context, ref, d) {
+        final live = ref.watch(cryptoLiveProvider);
         final pnlPct = d.cryptoPnl24h / (d.cryptoTot == 0 ? 1 : d.cryptoTot) * 100;
         final down = d.cryptoPnl24h < 0;
         final best = d.bestCrypto;
@@ -81,13 +83,56 @@ class CryptoScreen extends ConsumerWidget {
                   ),
                   for (final c in d.cryptoPositions) _PositionTile(position: c, context: context, ref: ref),
                   const SizedBox(height: 12),
-                  Text('Cours indicatifs hors ligne · Aucun trading.', style: Theme.of(context).textTheme.labelSmall),
+                  _LiveStatus(),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: GlassButton(
+                          label: live.loading ? 'Actualisation…' : 'Actualiser les prix',
+                          icon: live.loading ? Icons.hourglass_top_outlined : Icons.refresh_rounded,
+                          onPressed: live.loading ? () {} : () => ref.read(cryptoLiveProvider.notifier).refresh(force: true),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text('Cours publics CoinGecko · Lecture seule, aucun trading.', style: Theme.of(context).textTheme.labelSmall),
                 ],
               ),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+/// Bandeau d'état des cotations : en direct, hors ligne ou démonstration.
+class _LiveStatus extends ConsumerWidget {
+  const _LiveStatus();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final live = ref.watch(cryptoLiveProvider);
+    final error = live.error;
+    final color = error != null ? GlassTokens.bad : (live.hasData ? GlassTokens.ok : GlassTokens.text3);
+    final icon = error != null
+        ? Icons.cloud_off_outlined
+        : (live.hasData ? Icons.wifi_tethering_rounded : Icons.cloud_queue_outlined);
+    return Row(
+      children: [
+        Icon(icon, size: 15, color: color),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Text(
+            error ?? formatCryptoSync(live.updatedAt),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color),
+          ),
+        ),
+      ],
     );
   }
 }

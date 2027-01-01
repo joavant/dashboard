@@ -36,6 +36,9 @@ jobs:
       - name: Verify the Liquid Glass demo
         run: node tools/verify-demo.js
 
+      - name: Verify the Pronote proxy
+        run: node tools/verify-proxy.mjs
+
   deploy:
     needs: verify-demo
     # Le déploiement n'est autorisé que depuis main (protection d'environnement GitHub Pages).

@@ -22,9 +22,8 @@ dependencies:
   flutter_secure_storage: ^9.2.2
   # Réseau
   http: ^1.2.2
-  # Crypto (protocole Pronote : AES-CBC, MD5, SHA-256, RSA)
+  # Crypto (protocole Pronote : condensats MD5 / SHA-256)
   crypto: ^3.0.6
-  pointycastle: ^3.9.1
   # Variables d'environnement (jamais committées)
   flutter_dotenv: ^5.2.1
   path_provider: ^2.1.7
