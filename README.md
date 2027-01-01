@@ -187,7 +187,7 @@ lib/
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/pages.yml` | job `verify-demo` (582 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 29 client Pronote) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/pages.yml` | job `verify-demo` (582 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 29 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
 | `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.
@@ -204,6 +204,7 @@ Tout est exécuté en CI à chaque push et sur chaque pull request :
 | Harnais de parcours (`tools/verify-integration.js`) | **70/70** contrôles |
 | Test d'intégration du proxy (`tools/verify-proxy.mjs`) | **14/14** contrôles |
 | Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **29/29** contrôles |
+| Service workers (`tools/verify-service-worker.mjs`) | **30/30** contrôles |
 
 Le harnais de la démo couvre : tokens CSS exacts, icônes vectorielles distinctives, les 7 vues
 et leur cohérence de données, la palette ⌘K au clavier, les modales d'ajout, les filtres,
@@ -220,8 +221,15 @@ saisie en langage naturel (« demain », « vendredi », « dans 3 jours », « 
 
 ```bash
 npm i
-npm run verify          # les 4 harnais
+npm run verify          # les 5 harnais
 ```
+
+Le harnais des service workers ne nécessite aucun navigateur : il évalue `sw.js`
+et `web-assets/sw.js` dans une machine virtuelle JavaScript munie d'un double de
+l'API Cache Storage, puis vérifie le préchargement de la coquille, l'éviction
+des caches obsolètes, la stratégie réseau-d'abord pour la navigation,
+cache-d'abord pour les ressources statiques, l'absence de mise en cache des
+appels d'API vivants (crypto, météo, taux de change) et le repli hors ligne.
 
 En local, l'application web se lance avec :
 

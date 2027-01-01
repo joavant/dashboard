@@ -45,6 +45,9 @@ jobs:
       - name: Verify the Pronote browser client
         run: node tools/verify-pronote-client.mjs
 
+      - name: Verify the service workers
+        run: node tools/verify-service-worker.mjs
+
   deploy:
     needs: verify-demo
     # Le déploiement n'est autorisé que depuis main (protection d'environnement GitHub Pages).

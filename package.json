@@ -8,11 +8,12 @@
     "serve": "python3 -m http.server 8080 --directory web-assets",
     "proxy": "node tools/pronote-proxy.mjs",
     "icons": "node tools/make-icons.mjs",
-    "verify": "npm run verify:demo && npm run verify:integration && npm run verify:proxy && npm run verify:pronote",
+    "verify": "npm run verify:demo && npm run verify:integration && npm run verify:proxy && npm run verify:pronote && npm run verify:sw",
     "verify:demo": "node tools/verify-demo.js",
     "verify:proxy": "node tools/verify-proxy.mjs",
     "verify:pronote": "node tools/verify-pronote-client.mjs",
-    "verify:integration": "node tools/verify-integration.js"
+    "verify:integration": "node tools/verify-integration.js",
+    "verify:sw": "node tools/verify-service-worker.mjs"
   },
   "devDependencies": {
     "jsdom": "^26.1.0"
