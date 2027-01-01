@@ -202,7 +202,7 @@ lib/
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/pages.yml` | job `verify-demo` (792 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 29 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/pages.yml` | job `verify-demo` (792 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
 | `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.
@@ -218,7 +218,7 @@ Tout est exécuté en CI à chaque push et sur chaque pull request :
 | Harnais jsdom de la démo (`tools/verify-demo.js`) | **792/792** contrôles, 0 erreur console |
 | Harnais de parcours (`tools/verify-integration.js`) | **70/70** contrôles |
 | Test d'intégration du proxy (`tools/verify-proxy.mjs`) | **14/14** contrôles |
-| Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **29/29** contrôles |
+| Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **41/41** contrôles |
 | Service workers (`tools/verify-service-worker.mjs`) | **30/30** contrôles |
 
 Le harnais de la démo couvre : tokens CSS exacts, icônes vectorielles distinctives, les 7 vues

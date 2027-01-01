@@ -118,6 +118,7 @@ async function main() {
     requests: [],
     errors: [],
     completions: [],
+    directPayload: false,
   };
 
   const html = `<!DOCTYPE html><html><head><title>PRONOTE 2024.3.9</title></head><body>
@@ -133,9 +134,17 @@ async function main() {
     });
   }
 
-  /** Chiffre une réponse comme le serveur Pronote (JSON compressé puis chiffré). */
+  /**
+   * Chiffre une réponse comme le serveur Pronote (JSON compressé puis chiffré).
+   *
+   * `state.directPayload` reproduit les serveurs qui renvoient la charge utile
+   * sans enveloppe : le client doit alors savoir la lire malgré tout.
+   */
   function encryptResponse(payload) {
-    const deflated = zlib.deflateRawSync(utf8(JSON.stringify(payload)), { level: 6 });
+    // En mode « charge utile directe », l'enveloppe « donnees » est retirée :
+    // le serveur renvoie alors le dictionnaire des données lui-même.
+    const body = state.directPayload && payload && payload.donnees ? payload.donnees : payload;
+    const deflated = zlib.deflateRawSync(utf8(JSON.stringify(body)), { level: 6 });
     const encrypted = aesEncrypt(state.aesKey, state.aesIV, deflated);
     return { donneesSec: toHex(encrypted) };
   }
@@ -378,6 +387,26 @@ async function main() {
 
   check('le client s’expose dans la portée globale', !!api && typeof api.PronoteClient === 'function');
 
+  // --- Extraction de la charge utile : enveloppe ou réponse directe ---
+  if (api && typeof api.extractPayload === 'function') {
+    const extract = api.extractPayload;
+    check('charge utile : enveloppe « data »', extract({ data: { a: 1 } }).a === 1);
+    check('charge utile : enveloppe « donnees »', extract({ donnees: { b: 2 } }).b === 2);
+    check('charge utile : réponse directe',
+      extract({ General: { NomEtablissement: 'Lycée' } }).General.NomEtablissement === 'Lycée');
+    check('charge utile : réponse directe sans clé d’enveloppe',
+      extract({ ListeTravauxAFaire: [1] }).ListeTravauxAFaire[0] === 1);
+    check('charge utile : les clés de service sont ignorées',
+      Object.keys(extract({ Erreur: { Titre: 'x' }, session: '1', Liste: [1] })).length === 1,
+      JSON.stringify(Object.keys(extract({ Erreur: { Titre: 'x' }, session: '1', Liste: [1] }))));
+    check('charge utile : une réponse vide donne un objet vide',
+      Object.keys(extract({})).length === 0);
+    check('charge utile : une valeur non objet donne un objet vide',
+      Object.keys(extract(null)).length === 0);
+  } else {
+    check('charge utile : extractPayload est exporté', false, 'fonction absente');
+  }
+
   if (api) {
     const steps = [];
     const client = new api.PronoteClient({ onStep: (step) => steps.push(step) });
@@ -434,6 +463,37 @@ async function main() {
       check('cours : professeur complet', timetable[0] && timetable[0].prof === 'M. Martin', timetable[0] ? timetable[0].prof : '');
       check('cours : horaire calculé', timetable[0] && /^0?8h00 - 10h00$/.test(timetable[0].time), timetable[0] ? timetable[0].time : '');
     }
+
+    // --- Charge utile directe : le serveur n'envoie pas d'enveloppe ---
+    // Le serveur simulé repart d'une session neuve (compteur d'ordre, IV, clé).
+    state.directPayload = true;
+    state.errors.length = 0;
+    state.requestCount = 0;
+    state.aesIV = null;
+    state.aesKey = Buffer.alloc(0);
+    state.loginKey = null;
+    state.expectedSolution = null;
+    const directClient = new api.PronoteClient({ onStep: () => {} });
+    let directAccount = null;
+    try {
+      directAccount = await directClient.login({ url: baseUrl, username: USERNAME, password: PASSWORD });
+    } catch (error) {
+      check('connexion avec charge utile directe', false, error.message);
+    }
+    check('connexion avec charge utile directe réussie', !!directAccount,
+      directAccount ? '' : state.errors.join(' | '));
+    if (directAccount) {
+      check('charge utile directe : nom de l’élève récupéré', directAccount.studentName === 'Durable Éloïse',
+        directAccount.studentName);
+      check('charge utile directe : établissement récupéré', directAccount.establishment === 'Lycée Victor Hugo',
+        directAccount.establishment);
+      const directHomework = await directClient.fetchHomework(directAccount.session, 1);
+      check('charge utile directe : devoirs récupérés', directHomework.length === 2, String(directHomework.length));
+      check('charge utile directe : intitulé complet',
+        directHomework[0] && directHomework[0].title === 'Exercice 3 — dérivation',
+        directHomework[0] ? directHomework[0].title : '');
+    }
+    state.directPayload = false;
   }
 
   server.close();

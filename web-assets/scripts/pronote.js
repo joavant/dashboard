@@ -389,6 +389,35 @@
     return { data: 'donnees', orderNumber: 'numeroOrdre', requestId: 'nom', secureData: 'donneesSec', session: 'session', signature: '_Signature_' };
   }
 
+  /**
+   * Extrait le jeu de données d'une réponse Pronote.
+   *
+   * Selon la version du serveur, la charge utile arrive :
+   * - encapsulée dans une enveloppe : `{ data: {…} }`, `{ donnees: {…} }` ;
+   * - ou directement : le dictionnaire des données (`{ General: {…} }`).
+   *
+   * Dans le second cas, un simple `response.data` renverrait `undefined` et la
+   * connexion échouerait sans raison apparente : on distingue donc les deux
+   * formes et, à défaut d'enveloppe connue, on considère que la réponse est
+   * déjà le jeu de données.
+   */
+  const RESPONSE_RESERVED = ['Erreur', 'session', 'Signature', '_Signature_', 'numeroOrdre', 'no', 'id', 'nom'];
+
+  function extractPayload(response) {
+    if (!response || typeof response !== 'object') return {};
+    if (response.data && typeof response.data === 'object' && !Array.isArray(response.data)) return response.data;
+    if (response.donnees && typeof response.donnees === 'object' && !Array.isArray(response.donnees)) return response.donnees;
+    if (response.datas && typeof response.datas === 'object' && !Array.isArray(response.datas)) return response.datas;
+    const payload = {};
+    let found = false;
+    for (const key of Object.keys(response)) {
+      if (RESPONSE_RESERVED.includes(key)) continue;
+      payload[key] = response[key];
+      found = true;
+    }
+    return found ? payload : {};
+  }
+
   class PronoteSession {
     constructor(options) {
       this.baseUrl = options.baseUrl;
@@ -541,7 +570,7 @@
         : base64(await rsaEncrypt(session.rsaModulus, session.rsaExponent, session.aesIV));
       const payload = { identifiantNav: null, Uuid: uuid };
       const parameters = await session.call('FonctionParametres', payload);
-      const params = parameters.data || parameters.donnees || {};
+      const params = extractPayload(parameters);
 
       this.onStep('Authentification…');
       const identity = await session.call('Identification', {
@@ -556,7 +585,7 @@
         uuidAppliMobile: '00000000-0000-4000-8000-000000000000',
         loginTokenSAV: '',
       });
-      const identityData = identity.data || identity.donnees || {};
+      const identityData = extractPayload(identity);
       if (!identityData.challenge) throw new Error('Identifiant Pronote inconnu.');
 
       const username = identityData.modeCompLog === 1 ? String(options.username).toLowerCase() : String(options.username);
@@ -575,7 +604,7 @@
         challenge,
         espace: session.accountKind,
       });
-      const authData = authentication.data || authentication.donnees || {};
+      const authData = extractPayload(authentication);
       if (typeof authData.Acces === 'number' && authData.Acces !== 0) {
         if (authData.Acces === 1) throw new Error('Identifiant ou mot de passe incorrect.');
         throw new Error('Connexion Pronote refusée.');
@@ -592,7 +621,7 @@
 
       this.onStep('Récupération du profil…');
       const userParameters = await session.call('ParametresUtilisateur');
-      const user = userParameters.data || userParameters.donnees || {};
+      const user = extractPayload(userParameters);
       const resource = user.ressource || {};
 
       this.onStep('Connexion établie.');
@@ -609,7 +638,7 @@
     async fetchHomework(session, week) {
       const range = '[' + week + '..' + (week + 1) + ']';
       const response = await session.call('PageCahierDeTexte', { domaine: { _T: 8, V: range } }, { onglet: 88 });
-      const data = response.data || response.donnees || {};
+      const data = extractPayload(response);
       const list = unwrapList(data.ListeTravauxAFaire);
       return list.filter(item => item && item.descriptif).map(item => {
         const dueDate = parsePronoteDate(unwrapValue(item.PourLe));
@@ -643,7 +672,7 @@
     /** Moyennes par matière et dernières notes (fonction « DernieresNotes »). */
     async fetchGrades(session) {
       const response = await session.call('DernieresNotes', {}, { onglet: 198 });
-      const data = response.data || response.donnees || {};
+      const data = extractPayload(response);
       const services = unwrapList(data.listeServices);
       const marks = unwrapList(data.listeDevoirs);
 
@@ -702,7 +731,7 @@
         ressource: resource,
         Ressource: resource,
       }, { onglet: 16 });
-      const data = response.data || response.donnees || {};
+      const data = extractPayload(response);
       const lessons = data.ListeCours || [];
       return lessons.map(lesson => {
         const contents = lesson.ListeContenus || [];
@@ -816,5 +845,6 @@
     unwrapValue,
     unwrapList,
     parseNumber,
+    extractPayload,
   };
 })(typeof window !== 'undefined' ? window : globalThis);
