@@ -49,12 +49,14 @@ android {
     signingConfigs {
         if (hasReleaseKeystore) {
             // Clé de signature de publication : stable d'une version à l'autre.
-            maybeCreate("release") {
+            create("publication") {
                 keyAlias = keystoreProperties.getProperty("keyAlias")
                 keyPassword = keystoreProperties.getProperty("keyPassword")
-                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
                 storePassword = keystoreProperties.getProperty("storePassword")
                 storeType = keystoreProperties.getProperty("storeType", "pkcs12")
+                storeFile = rootProject.file(
+                    keystoreProperties.getProperty("storeFile") ?: "release-keystore.p12",
+                )
             }
         }
     }
@@ -62,12 +64,12 @@ android {
     buildTypes {
         release {
             signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
+                signingConfigs.getByName("publication")
             } else {
                 // Repli (développement local, fork) : le certificat de debug
                 // changera à chaque build, l'application ne pourra donc pas être
                 // mise à jour par-dessus une installation existante.
-                signingConfig = signingConfigs.getByName("debug")
+                signingConfigs.getByName("debug")
             }
         }
     }
