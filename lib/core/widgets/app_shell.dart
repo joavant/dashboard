@@ -57,14 +57,27 @@ class AppShell extends StatelessWidget {
   }
 }
 
-class _Header extends StatelessWidget {
+class _Header extends ConsumerWidget {
   const _Header({required this.current});
   final String current;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final h = DateTime.now().hour;
     final greeting = h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir';
+    // Le prénom saisi pendant l'assistant de première utilisation
+    // personalize l'accueil (vide si l'utilisateur ne l'a pas renseigné).
+    final data = ref.watch(dashboardProvider).asData?.value;
+    final name = data?.displayName ?? '';
+    final hello = name.isEmpty ? greeting : '$greeting, $name';
+    // Tant que l'application n'a aucune donnée, l'en-tête ne prétend pas que
+    // tout est synchronisé.
+    final configured = data != null &&
+        (data.tasks.isNotEmpty ||
+            data.meals.isNotEmpty ||
+            data.accounts.isNotEmpty ||
+            data.cryptoPositions.isNotEmpty ||
+            data.transactions.isNotEmpty);
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
       child: GlassCard(
@@ -90,7 +103,7 @@ class _Header extends StatelessWidget {
                   const SizedBox(width: 9),
                   Flexible(
                     child: Text(
-                      greeting,
+                      hello,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleLarge,
@@ -99,7 +112,7 @@ class _Header extends StatelessWidget {
                 ]),
                 const SizedBox(height: 2),
                 Text(
-                  '${Formatters.today()} · Tout est synchronisé',
+                  '${Formatters.today()} · ${configured ? 'Tout est synchronisé' : 'Aucune donnée configurée'}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.labelSmall,

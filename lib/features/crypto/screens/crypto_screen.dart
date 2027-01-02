@@ -7,13 +7,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/state_view.dart';
 
-const _series = <String, List<double>>{
-  '24H': [0.968, 0.974, 0.962, 0.981, 0.989, 0.994, 1.0],
-  '7J': [0.91, 0.925, 0.938, 0.931, 0.962, 0.978, 1.0],
-  '30J': [0.82, 0.85, 0.88, 0.865, 0.92, 0.96, 1.0],
-  '1A': [0.58, 0.64, 0.72, 0.69, 0.85, 0.93, 1.0],
-};
-
 /// Crypto & Valorisation : KPI cohérents avec la vue d'ensemble, sélecteur de
 /// période fonctionnel, positions responsives et ajout d'actif.
 class CryptoScreen extends ConsumerWidget {
@@ -68,7 +61,7 @@ class CryptoScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  _PortfolioChart(total: d.cryptoTot, period: d.cryptoPeriod, down: down),
+                  _PortfolioChart(positions: d.cryptoPositions, period: d.cryptoPeriod, down: down),
                 ],
               ),
             ),
@@ -81,6 +74,14 @@ class CryptoScreen extends ConsumerWidget {
                     title: "Positions d'actifs",
                     trailing: GlassButton(label: 'Ajouter un actif', compact: true, onPressed: () => _showAddAsset(context, ref)),
                   ),
+                  if (d.cryptoPositions.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'Aucune position suivie : ajoutez un actif pour suivre sa valorisation en direct.',
+                        style: TextStyle(color: GlassTokens.text3, fontSize: 13),
+                      ),
+                    ),
                   for (final c in d.cryptoPositions) _PositionTile(position: c, context: context, ref: ref),
                   const SizedBox(height: 12),
                   _LiveStatus(),
@@ -137,33 +138,94 @@ class _LiveStatus extends ConsumerWidget {
   }
 }
 
+/// Historique du portefeuille.
+///
+/// La courbe est construite à partir de l'historique **réellement relevé** sur
+/// les positions de l'utilisateur : aucune série de cours n'est inventée. Sans
+/// position (installation neuve) ou sans historique (cours pas encore
+/// relevés), le module affiche un état vide explicite.
 class _PortfolioChart extends StatelessWidget {
-  const _PortfolioChart({required this.total, required this.period, required this.down});
-  final double total;
+  const _PortfolioChart({required this.positions, required this.period, required this.down});
+  final List<CryptoPosition> positions;
   final String period;
   final bool down;
 
+  /// Valeur du portefeuille à chaque point d'historique relevé.
+  ///
+  /// Les historiques sont alignés sur leurs points les plus récents (les
+  /// positions peuvent avoir été ajoutées à des dates différentes).
+  static List<double>? _series(List<CryptoPosition> positions) {
+    if (positions.isEmpty) return null;
+    final longest = positions.map((p) => p.history.length).fold<int>(0, (a, b) => a > b ? a : b);
+    if (longest < 2) return null;
+    final count = longest > 12 ? 12 : longest;
+    final points = <double>[];
+    for (var k = 0; k < count; k++) {
+      var sum = 0.0;
+      for (final p in positions) {
+        if (p.history.isEmpty) continue;
+        final index = p.history.length - count + k;
+        if (index < 0) continue;
+        sum += p.history[index] * p.quantity;
+      }
+      points.add(sum);
+    }
+    if (points.length < 2) return null;
+    // Une courbe entièrement plate ne veut rien dire : elle est remplacée par
+    // l'état « historique en cours ».
+    final distinct = points.toSet();
+    if (distinct.length < 2) return null;
+    return points;
+  }
+
+  /// Étiquettes relatives de la période (aucune date inventée).
+  static List<String> _labels(String period, int count) {
+    final base = switch (period) {
+      '24H' => ['00h', '04h', '08h', '12h', '16h', '20h', 'Maintenant'],
+      '30J' => ['J-25', 'J-20', 'J-15', 'J-10', 'J-5', 'Hier', 'Auj.'],
+      '1A' => ['-6 mois', '-5 mois', '-4 mois', '-3 mois', '-2 mois', '-1 mois', 'Mois en cours'],
+      _ => ['J-6', 'J-5', 'J-4', 'J-3', 'J-2', 'Hier', 'Auj.'],
+    };
+    if (count >= base.length) return base;
+    return base.sublist(base.length - count);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pts = (_series[period] ?? _series['7J']!).map((v) => v * total).toList();
-    final min = pts.reduce((a, b) => a < b ? a : b);
-    final max = pts.reduce((a, b) => a > b ? a : b);
+    final points = _series(positions);
+    if (points == null) {
+      return Container(
+        height: 190,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(GlassTokens.radiusMd),
+          border: Border.all(color: GlassTokens.border),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Text(
+            positions.isEmpty
+                ? 'Aucune position suivie : l’historique apparaîtra ici dès que vous aurez ajouté un actif.'
+                : 'Historique en cours de constitution : les cours sont relevés à chaque actualisation.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+        ),
+      );
+    }
+    final min = points.reduce((a, b) => a < b ? a : b);
+    final max = points.reduce((a, b) => a > b ? a : b);
     final range = (max - min) == 0 ? 1.0 : max - min;
     final color = down ? GlassTokens.bad : GlassTokens.crypto;
+    final labels = _labels(period, points.length);
     return Column(
       children: [
         SizedBox(
           height: 190,
-          child: CustomPaint(painter: _LineChartPainter(points: pts, min: min, range: range, color: color)),
+          child: CustomPaint(painter: _LineChartPainter(points: points, min: min, range: range, color: color)),
         ),
         const SizedBox(height: 6),
         LayoutBuilder(builder: (context, c) {
-          final labels = switch (period) {
-            '24H' => ['00h', '04h', '08h', '12h', '16h', '20h', 'Maintenant'],
-            '30J' => ['1 Déc', '6 Déc', '11 Déc', '16 Déc', '21 Déc', '26 Déc', '30 Déc'],
-            '1A' => ['Jan', 'Mars', 'Mai', 'Juil', 'Sept', 'Nov', 'Déc'],
-            _ => ['24 Déc', '25 Déc', '26 Déc', '27 Déc', '28 Déc', '29 Déc', '30 Déc'],
-          };
           // Chaque libellé partage la largeur disponible : aucun débordement,
           // quelle que soit la taille de police système.
           return Row(children: [

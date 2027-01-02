@@ -94,7 +94,18 @@ class TasksScreen extends ConsumerWidget {
                   children: [
                     Text('Liste des tâches (${filtered.length})', style: Theme.of(context).textTheme.titleSmall),
                     const SizedBox(height: 6),
-                    if (filtered.isEmpty) const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('Aucune tâche ne correspond aux filtres', style: TextStyle(color: GlassTokens.text3, fontSize: 13)))),
+                    if (filtered.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Center(
+                          child: Text(
+                            d.tasks.isEmpty
+                                ? 'Aucune tâche : ajoutez votre première tâche pour commencer.'
+                                : 'Aucune tâche ne correspond aux filtres',
+                            style: const TextStyle(color: GlassTokens.text3, fontSize: 13),
+                          ),
+                        ),
+                      ),
                     for (final t in filtered) _TaskRow(task: t, ref: ref),
                   ],
                 ),

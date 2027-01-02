@@ -20,6 +20,8 @@ class OverviewScreen extends ConsumerWidget {
       builder: (context, ref, d) => ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
         children: [
+          if (d.tasks.isEmpty && d.meals.isEmpty && d.accounts.isEmpty && d.cryptoPositions.isEmpty && d.transactions.isEmpty)
+            const Padding(padding: EdgeInsets.only(bottom: 14), child: _SetupCard()),
           KpiGrid(children: [
             KpiCard(
               icon: ModuleIcon.data('calories'), accent: GlassTokens.calories,
@@ -59,6 +61,39 @@ class OverviewScreen extends ConsumerWidget {
           _Pair(
             left: _NutritionCard(context, ref, d),
             right: _TopTasksCard(context, ref, d),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Carte d'invitation à la configuration : affichée tant que l'application
+/// n'a aucune donnée (installation neuve ou assistant ignoré).
+class _SetupCard extends StatelessWidget {
+  const _SetupCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          CardHeader(
+            title: 'Configuration initiale',
+            subtitle: 'Aucune donnée pour le moment',
+            trailing: const GlassBadge(label: 'À configurer', color: GlassTokens.accent),
+          ),
+          Text(
+            'Ouvrez l’assistant pour renseigner vos objectifs, vos comptes et votre connexion Pronote.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          GlassButton(
+            label: 'Ouvrir l’assistant',
+            icon: Icons.tune_rounded,
+            primary: true,
+            onPressed: () => context.go('/onboarding'),
           ),
         ],
       ),
@@ -164,6 +199,15 @@ class _WealthChartPainter extends CustomPainter {
       canvas.drawPath(fill, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [GlassTokens.tint(color, 56), Colors.transparent]).createShader(Rect.fromLTWH(0, 0, size.width, size.height)));
     }
     final w = size.width, h = size.height;
+    if (fin <= 0 && crypto <= 0) {
+      // Aucun compte, aucune position : aucune courbe n'est inventée.
+      final flat = Paint()
+        ..color = GlassTokens.border
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke;
+      canvas.drawLine(Offset(w * 0.02, h * 0.7), Offset(w * 0.97, h * 0.7), flat);
+      return;
+    }
     curve([
       Offset(w * 0.02, h * 0.68), Offset(w * 0.20, h * 0.60), Offset(w * 0.38, h * 0.50),
       Offset(w * 0.56, h * 0.42), Offset(w * 0.75, h * 0.32), Offset(w * 0.97, h * 0.22),
@@ -328,7 +372,14 @@ class _TopTasksCard extends StatelessWidget {
               child: const Text('Gérer'),
             ),
           ),
-          if (top.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Toutes les tâches sont terminées', style: TextStyle(color: GlassTokens.text3, fontSize: 13))),
+          if (top.isEmpty)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                d.tasks.isEmpty ? 'Aucune tâche · ajoutez-en depuis le module Tâches' : 'Toutes les tâches sont terminées',
+                style: const TextStyle(color: GlassTokens.text3, fontSize: 13),
+              ),
+            ),
           for (final t in top) _TaskRow(task: t, ref: ref),
         ],
       ),

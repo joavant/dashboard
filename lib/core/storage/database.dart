@@ -9,7 +9,8 @@ import '../../features/calories/models/meal.dart';
 import '../../features/finance/models/bank_account.dart';
 import '../../features/pronote/models/pronote_homework.dart';
 
-/// Base SQLite unique du dashboard (version 2 : 5 modules + préférences).
+/// Base SQLite unique du dashboard (version 3 : 5 modules + préférences +
+/// assistant de première utilisation).
 class AppDatabase {
   AppDatabase._privateConstructor();
   static final AppDatabase instance = AppDatabase._privateConstructor();
@@ -25,13 +26,14 @@ class AppDatabase {
     final dir = await getApplicationDocumentsDirectory();
     return openDatabase(
       join(dir.path, 'dashboard.db'),
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await _createSchema(db);
-        await _seed(db);
+        await _seedDefaults(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createSchema(db);
+        if (oldVersion < 3) await _clearDemoData(db);
       },
     );
   }
@@ -82,39 +84,119 @@ class AppDatabase {
       )''');
   }
 
-  Future<void> _seed(Database db) async {
-    final d = defaultDashboardData();
-    final now = DateTime.now().toIso8601String();
+  /// Installation neuve : seuls les réglages par défaut sont écrits.
+  /// Aucune donnée de démonstration n'est injectée — l'application démarre
+  /// vide et l'assistant de première utilisation guide la configuration.
+  Future<void> _seedDefaults(Database db) async {
     final batch = db.batch();
-    for (var i = 0; i < d.tasks.length; i++) {
-      final t = d.tasks[i];
-      batch.insert('tasks', {...t.toMap(), 'sort_order': d.tasks.length - i, 'created_at': now});
+    batch.insert('settings', {'key': 'calorieTarget', 'value': '$kDefaultCalorieTarget'});
+    batch.insert('settings', {'key': 'waterGlasses', 'value': '0'});
+    batch.insert('settings', {'key': 'waterGoal', 'value': '$kDefaultWaterGoal'});
+    batch.insert('settings', {'key': 'cryptoPeriod', 'value': '7J'});
+    batch.insert('settings', {'key': 'tasksViewMode', 'value': 'list'});
+    await batch.commit(noResult: true);
+  }
+
+  /// Migration depuis les versions antérieures : le jeu de démonstration
+  /// installé d'office est retiré, pour que l'application démarre sur une
+  /// installation vierge, en mode première utilisation.
+  ///
+  /// La suppression est **sûre** : une ligne n'est effacée que si elle est
+  /// strictement identique à la ligne de démonstration d'origine (identifiant
+  /// *et* contenu). Ainsi :
+  /// - une ligne que l'utilisateur a modifiée (titre, solde, quantité…) est
+  ///   conservée : elle est devenue sa donnée ;
+  /// - les lignes créées par l'utilisateur portent un identifiant UUID, elles
+  ///   ne peuvent donc jamais correspondre au jeu de démonstration.
+  Future<void> _clearDemoData(Database db) async {
+    final demo = defaultDashboardData();
+    final batch = db.batch();
+
+    /// Supprime la ligne si elle est encore strictement identique à la ligne
+    /// de démonstration décrite par [probe] (colonnes et valeurs).
+    void deleteIfIdentical(String table, String id, Map<String, Object?> probe) {
+      final conditions = <String>[];
+      final args = <Object?>[id];
+      probe.forEach((column, value) {
+        if (value == null) {
+          conditions.add('$column IS NULL');
+        } else {
+          conditions.add('$column = ?');
+          args.add(value);
+        }
+      });
+      if (conditions.isEmpty) return;
+      batch.delete(
+        table,
+        where: 'id = ? AND ${conditions.join(' AND ')}',
+        whereArgs: args,
+      );
     }
-    for (final m in d.meals) {
-      batch.insert('meals', m.toMap());
-    }
-    for (final a in d.accounts) {
-      batch.insert('accounts', a.toMap());
-    }
-    for (final t in d.transactions) {
-      batch.insert('transactions', {'id': t.id, 'label': t.label, 'date': t.date, 'category': t.category, 'amount': t.amount});
-    }
-    for (final g in d.savingsGoals) {
-      batch.insert('savings_goals', {'name': g.name, 'current': g.current, 'target': g.target});
-    }
-    for (final c in d.cryptoPositions) {
-      batch.insert('crypto_positions', {
-        'id': c.id, 'symbol': c.symbol, 'name': c.name, 'price': c.price,
-        'change24h': c.change24h, 'quantity': c.quantity, 'cost_basis': c.costBasis,
-        'history': c.history.join(','),
+
+    for (final t in demo.tasks) {
+      deleteIfIdentical('tasks', t.id, {
+        'title': t.title,
+        'status': t.statusName,
+        'priority': t.priority.name,
+        'due': t.due,
+        'tag': t.tag,
       });
     }
-    for (final h in d.homework) {
-      batch.insert('pronote_homework', {'id': h.id, 'subject': h.subject, 'title': h.title, 'due_date': h.dueDate, 'done': h.done ? 1 : 0});
+
+    for (final m in demo.meals) {
+      // `eaten_at` dépend de l'heure d'installation : il n'est pas comparé.
+      deleteIfIdentical('meals', m.id, {
+        'name': m.name,
+        'calories': m.calories,
+        'type': m.type,
+      });
     }
-    batch.insert('settings', {'key': 'calorieTarget', 'value': '${d.calorieTarget}'});
-    batch.insert('settings', {'key': 'waterGlasses', 'value': '${d.waterGlasses}'});
-    batch.insert('settings', {'key': 'tasksViewMode', 'value': d.tasksViewMode});
+
+    for (final a in demo.accounts) {
+      deleteIfIdentical('accounts', a.id, {
+        'name': a.name,
+        'balance': a.balance,
+        'type': a.type,
+      });
+    }
+
+    for (final t in demo.transactions) {
+      deleteIfIdentical('transactions', t.id, {
+        'label': t.label,
+        'date': t.date,
+        'category': t.category,
+        'amount': t.amount,
+      });
+    }
+
+    for (final c in demo.cryptoPositions) {
+      // Le prix et l'historique évoluent avec les cours en direct : seuls les
+      // Champs saisis par l'utilisateur sont comparés.
+      deleteIfIdentical('crypto_positions', c.id, {
+        'symbol': c.symbol,
+        'name': c.name,
+        'quantity': c.quantity,
+        'cost_basis': c.costBasis,
+      });
+    }
+
+    for (final h in demo.homework) {
+      // `done` évolue quand l'utilisateur coche le devoir.
+      deleteIfIdentical('pronote_homework', h.id, {
+        'subject': h.subject,
+        'title': h.title,
+        'due_date': h.dueDate,
+      });
+    }
+
+    for (final g in demo.savingsGoals) {
+      batch.delete(
+        'savings_goals',
+        where: 'name = ? AND current = ? AND target = ?',
+        whereArgs: [g.name, g.current, g.target],
+      );
+    }
+
     await batch.commit(noResult: true);
   }
 }
@@ -128,7 +210,6 @@ class SqliteDashboardStore implements DashboardStore {
   Future<DashboardData> load() async {
     final db = await _db.database;
     final settings = {for (final r in await db.query('settings')) r['key'] as String: r['value'] as String};
-    final defaults = defaultDashboardData();
 
     final taskRows = await db.query('tasks', orderBy: 'sort_order DESC, created_at DESC');
     final mealRows = await db.query('meals', orderBy: 'eaten_at DESC');
@@ -141,9 +222,9 @@ class SqliteDashboardStore implements DashboardStore {
     return DashboardData(
       tasks: taskRows.map(Task.fromMap).toList(),
       meals: mealRows.map(MealEntry.fromMap).toList(),
-      calorieTarget: int.tryParse(settings['calorieTarget'] ?? '') ?? defaults.calorieTarget,
-      waterGlasses: int.tryParse(settings['waterGlasses'] ?? '') ?? defaults.waterGlasses,
-      waterGoal: defaults.waterGoal,
+      calorieTarget: int.tryParse(settings['calorieTarget'] ?? '') ?? kDefaultCalorieTarget,
+      waterGlasses: int.tryParse(settings['waterGlasses'] ?? '') ?? 0,
+      waterGoal: int.tryParse(settings['waterGoal'] ?? '') ?? kDefaultWaterGoal,
       cryptoPositions: cryptoRows.map((r) => CryptoPosition(
             id: r['id'] as String,
             symbol: r['symbol'] as String,
@@ -154,7 +235,7 @@ class SqliteDashboardStore implements DashboardStore {
             costBasis: (r['cost_basis'] as num?)?.toDouble() ?? 0,
             history: ((r['history'] as String?) ?? '').split(',').where((s) => s.isNotEmpty).map(double.parse).toList(),
           )).toList(),
-      cryptoPeriod: settings['cryptoPeriod'] ?? defaults.cryptoPeriod,
+      cryptoPeriod: settings['cryptoPeriod'] ?? '7J',
       accounts: accountRows.map(BankAccount.fromMap).toList(),
       transactions: txRows.map((r) => FinanceTransaction(
             id: r['id'] as String,
@@ -168,7 +249,10 @@ class SqliteDashboardStore implements DashboardStore {
             current: (r['current'] as num).toDouble(),
             target: (r['target'] as num).toDouble(),
           )).toList(),
-      schedule: defaults.schedule,
+      // L'emploi du temps et les moyennes proviennent de Pronote : tant que
+      // l'utilisateur n'est pas connecté, ces listes restent vides (aucune
+      // donnée de démonstration).
+      schedule: const <ScheduleSlot>[],
       homework: hwRows.map((r) => PronoteHomework(
             id: r['id'] as String,
             subject: r['subject'] as String,
@@ -176,9 +260,24 @@ class SqliteDashboardStore implements DashboardStore {
             dueDate: r['due_date'] as String,
             done: (r['done'] as int?) == 1,
           )).toList(),
-      grades: defaults.grades,
+      grades: const <PronoteGrade>[],
       tasksViewMode: settings['tasksViewMode'] ?? 'list',
+      displayName: settings['displayName'] ?? '',
     );
+  }
+
+  @override
+  Future<bool> isFirstRun() async {
+    final db = await _db.database;
+    final rows = await db.query('settings', where: 'key = ?', whereArgs: ['onboardingCompleted'], limit: 1);
+    if (rows.isEmpty) return true;
+    return rows.first['value'] != '1';
+  }
+
+  @override
+  Future<void> completeOnboarding() async {
+    final db = await _db.database;
+    await db.insert('settings', {'key': 'onboardingCompleted', 'value': '1'}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   @override
@@ -219,8 +318,10 @@ class SqliteDashboardStore implements DashboardStore {
       }
       await tx.insert('settings', {'key': 'calorieTarget', 'value': '${d.calorieTarget}'}, conflictAlgorithm: ConflictAlgorithm.replace);
       await tx.insert('settings', {'key': 'waterGlasses', 'value': '${d.waterGlasses}'}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.insert('settings', {'key': 'waterGoal', 'value': '${d.waterGoal}'}, conflictAlgorithm: ConflictAlgorithm.replace);
       await tx.insert('settings', {'key': 'cryptoPeriod', 'value': d.cryptoPeriod}, conflictAlgorithm: ConflictAlgorithm.replace);
       await tx.insert('settings', {'key': 'tasksViewMode', 'value': d.tasksViewMode}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.insert('settings', {'key': 'displayName', 'value': d.displayName}, conflictAlgorithm: ConflictAlgorithm.replace);
     });
   }
 }

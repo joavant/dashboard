@@ -170,10 +170,10 @@ Puis, dans la démo : **Connexion Pronote** → *Proxy Pronote* = `http://127.0.
 
 ---
 
-## 3. Application Android (Flutter) — implémentation de référence
+## 3. Application Android (Flutter) — mode première utilisation
 
-> Conservée telle quelle pour l'historique du projet. **Le développement se fait désormais
-> côté web** : ce dossier n'est plus mis à jour.
+> L'APK publié s'ouvre désormais sur un **assistant de configuration** : plus de jeu de
+> démonstration pré-installé, uniquement des pages à paramétrer.
 
 ```
 lib/
@@ -181,14 +181,40 @@ lib/
 ├── core/
 │   ├── api/coingecko_client.dart # cours publics (lecture seule)
 │   ├── state/                    # DashboardData (snapshot immuable), DashboardController, Formatters
-│   ├── storage/database.dart     # SQLite v2 + SqliteDashboardStore (InMemoryDashboardStore en test)
+│   ├── storage/database.dart     # SQLite v3 + SqliteDashboardStore (InMemoryDashboardStore en test)
 │   ├── theme/app_theme.dart      # GlassTokens + AppTheme.dark()
 │   └── widgets/                  # glass.dart, ambient_background.dart, app_shell.dart, state_view.dart
-└── features/{overview,tasks,calories,crypto,pronote,finance}/
-    ├── data/                     # clients Pronote, contrôleur crypto live
-    ├── screens/                  # 6 modules + feuille de connexion Pronote
-    └── models/                   # modèles de domaine
+└── features/
+    ├── onboarding/screens/       # assistant de première utilisation (6 pages)
+    └── {overview,tasks,calories,crypto,pronote,finance}/
+        ├── data/                 # clients Pronote, contrôleur crypto live
+        ├── screens/              # 6 modules + feuille de connexion Pronote
+        └── models/               # modèles de domaine
 ```
+
+### Première utilisation (APK)
+
+À l'installation, l'application **ne démarre pas en mode démo** : la base est créée vide
+(aucun jeu de démonstration n'est injecté) et l'assistant de configuration prend le relais.
+
+| Page | Configuration |
+|---|---|
+| 1 · Bienvenue | présentation des modules, aucune donnée pré-remplie |
+| 2 · Profil & objectifs | prénom (accueil personnalisé), objectif calorique, objectif d'hydratation |
+| 3 · Comptes bancaires | nom, type et solde de chaque compte (facultatif) |
+| 4 · Portefeuille crypto | quantités détenues, prix lus en direct (facultatif) |
+| 5 · Connexion Pronote | adresse de l'espace élève, identifiant, mot de passe chiffré (facultatif) |
+| 6 · Récapitulatif | synthèse, validation, ou chargement explicite d'un jeu d'exemple |
+
+- L'état « première utilisation » est persisté (`onboardingCompleted` dans la table
+  `settings`) : l'assistant ne se réaffiche qu'à l'installation (ou à la mise à jour
+  depuis une version qui pré-installait la démo, dont les lignes de démonstration sont
+  retirées à la migration SQLite v2 → v3).
+- Tant que l'assistant n'est pas terminé, le routeur redirige vers `/onboarding` : le
+  tableau de bord n'est pas accessible. L'assistant reste ouvrable depuis la vue
+  d'ensemble (carte « Configuration initiale ») pour reconfigurer l'application.
+- Les identifiants Pronote sont chiffrés dans le keystore Android ; rien n'est stocké
+  dans le dépôt.
 
 - **Un seul état partagé** (`DashboardController` → `DashboardData`) : la vue d'ensemble et les
   5 modules lisent les mêmes sélecteurs (KPI, totaux, planning, devoirs).

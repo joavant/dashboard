@@ -14,6 +14,13 @@ import '../../features/pronote/models/pronote_homework.dart';
 
 const _uuid = Uuid();
 
+/// Objectif calorique par défaut (utilisé tant que l'utilisateur n'a pas
+/// choisi son propre objectif pendant l'assistant de première utilisation).
+const int kDefaultCalorieTarget = 2200;
+
+/// Objectif d'hydratation par défaut (nombre de verres de 250 ml).
+const int kDefaultWaterGoal = 8;
+
 /// Formation par défaut alignée sur les données de la démo web.
 DashboardData defaultDashboardData() => DashboardData(
       tasks: [
@@ -81,22 +88,75 @@ DashboardData defaultDashboardData() => DashboardData(
       tasksViewMode: 'list',
     );
 
+/// Données d'une installation neuve : aucun jeu de démonstration, seuls les
+/// réglages par défaut sont présents. C'est l'état de l'application après
+/// installation, avant la configuration faite dans l'assistant.
+DashboardData emptyDashboardData() => DashboardData(
+      tasks: const <Task>[],
+      meals: const <MealEntry>[],
+      calorieTarget: kDefaultCalorieTarget,
+      waterGlasses: 0,
+      waterGoal: kDefaultWaterGoal,
+      cryptoPositions: const <CryptoPosition>[],
+      cryptoPeriod: '7J',
+      accounts: const <BankAccount>[],
+      transactions: const <FinanceTransaction>[],
+      savingsGoals: const <SavingsGoal>[],
+      schedule: const <ScheduleSlot>[],
+      homework: const <PronoteHomework>[],
+      grades: const <PronoteGrade>[],
+      tasksViewMode: 'list',
+    );
+
 /// Abstraction de persistance : SQLite en production, mémoire pour les tests widgets.
 abstract class DashboardStore {
   Future<DashboardData> load();
   Future<void> save(DashboardData data);
+
+  /// L'application n'a-t-elle jamais été configurée (première utilisation) ?
+  Future<bool> isFirstRun();
+
+  /// Marque l'assistant de première utilisation comme terminé.
+  Future<void> completeOnboarding();
 }
 
 class InMemoryDashboardStore implements DashboardStore {
-  InMemoryDashboardStore({DashboardData? initial}) : _data = initial ?? defaultDashboardData();
+  InMemoryDashboardStore({DashboardData? initial, this.firstRun = false})
+      : _data = initial ?? defaultDashboardData();
+
   DashboardData _data;
+
+  /// L'application est-elle à son premier lancement (assistant à faire) ?
+  final bool firstRun;
+  bool _onboardingDone = false;
+
   @override
   Future<DashboardData> load() async => _data;
   @override
   Future<void> save(DashboardData data) async => _data = data;
+  @override
+  Future<bool> isFirstRun() async => firstRun && !_onboardingDone;
+  @override
+  Future<void> completeOnboarding() async => _onboardingDone = true;
 }
 
 final dashboardStoreProvider = Provider<DashboardStore>((ref) => InMemoryDashboardStore());
+
+/// Contrôleur du statut « première utilisation ».
+///
+/// Tant que l'assistant n'est pas terminé, l'application affiche les pages de
+/// configuration au lieu du tableau de bord (et ne montre aucune donnée de
+/// démonstration).
+class FirstRunController extends StateNotifier<bool> {
+  FirstRunController(super.initial);
+
+  /// L'assistant est terminé : le tableau de bord devient accessible.
+  void complete() => state = false;
+}
+
+final firstRunProvider = StateNotifierProvider<FirstRunController, bool>((ref) {
+  return FirstRunController(false);
+});
 
 final dashboardProvider = StateNotifierProvider<DashboardController, AsyncValue<DashboardData>>((ref) {
   return DashboardController(ref.watch(dashboardStoreProvider));
@@ -230,6 +290,48 @@ class DashboardController extends StateNotifier<AsyncValue<DashboardData>> {
 
   Future<void> addSavingsGoal({required String name, required double current, required double target}) =>
       _update((d) => d.copyWith(savingsGoals: [...d.savingsGoals, SavingsGoal(name: name.trim(), current: current, target: target)]));
+
+  // --- Configuration de première utilisation ------------------------------
+
+  /// Prénom affiché dans l'accueil (vide si non renseigné).
+  Future<void> setDisplayName(String name) =>
+      _update((d) => d.copyWith(displayName: name.trim()));
+
+  /// Objectif calorique quotidien.
+  Future<void> setCalorieTarget(int kcal) =>
+      _update((d) => d.copyWith(calorieTarget: kcal.clamp(800, 6000)));
+
+  /// Objectif d'hydratation (nombre de verres de 250 ml).
+  Future<void> setWaterGoal(int glasses) =>
+      _update((d) => d.copyWith(waterGoal: glasses.clamp(2, 20)));
+
+  /// Ajoute un compte bancaire saisi pendant l'assistant.
+  Future<void> addAccount({required String name, required double balance, String type = 'Banque'}) =>
+      _update((d) => d.copyWith(accounts: [
+            ...d.accounts,
+            BankAccount(id: _uuid.v4(), name: name.trim().isEmpty ? 'Compte' : name.trim(), type: type, balance: balance),
+          ]));
+
+  /// Ajoute une position crypto (le prix est récupéré en direct ensuite).
+  Future<void> addCryptoHolding({required String symbol, required String name, required double quantity}) =>
+      _update((d) => d.copyWith(cryptoPositions: [
+            ...d.cryptoPositions,
+            CryptoPosition(
+              id: _uuid.v4(),
+              symbol: symbol.trim().toUpperCase(),
+              name: name.trim(),
+              price: 0,
+              change24h: 0,
+              quantity: quantity,
+              costBasis: 0,
+              history: const [0, 0, 0, 0, 0],
+            ),
+          ]));
+
+  /// Charge le jeu de données de démonstration (choix explicite de
+  /// l'utilisateur dans l'assistant).
+  Future<void> loadDemoData() =>
+      _update((d) => defaultDashboardData().copyWith(displayName: d.displayName));
 
   /// Applique les cotations crypto en direct aux positions existantes.
   ///
