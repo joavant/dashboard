@@ -248,9 +248,35 @@ lib/
 | Workflow | Rôle |
 |---|---|
 | `.github/workflows/pages.yml` | job `verify-demo` (978 contrôles jsdom + 71 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
-| `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
+| `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release signé, publication de la release roulante `apk-latest` |
+| `.github/workflows/bootstrap-signing-key.yml` | génération de la clé de signature de publication (déposée dans les secrets du dépôt) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.
+
+---
+
+## 4 bis. Certificat de signature de l'APK
+
+Android refuse d'installer un APK par-dessus une installation existante si la **clé de
+signature** change (ou si le `versionCode` ne progresse pas). Deux règles sont donc
+appliquées :
+
+| Règle | Mise en œuvre |
+|---|---|
+| Clé de signature **stable** | `android/app/build.gradle.kts` lit `android/key.properties` ; la CI restaure la clé depuis les secrets du dépôt (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`). Sans ces secrets, la build retombe sur la clé **de debug** : le certificat change alors à chaque build. |
+| `versionCode` croissant | `version: 1.1.0+2` dans `pubspec.yaml` (le `versionCode` est le nombre après `+`). Il doit augmenter à chaque publication. |
+
+- La clé privée **n'est jamais versionnée** : `.gitignore` exclut `android/key.properties`,
+  `android/release-keystore.p12`, `*.jks`, `*.keystore`, `*.p12`.
+- La clé est créée une fois par le workflow **Bootstrap signing key** (onglet *Actions* →
+  *Run workflow*), qui la dépose dans les secrets et affiche l'empreinte SHA-256 du
+  certificat. Cette empreinte est publiée dans les notes de la release : elle doit rester
+  **identique** d'une version à l'autre.
+- Pour une build locale signée : `tools/generate-keystore.sh` (génère la clé et
+  `android/key.properties`). La clé locale doit être identique à celle des secrets, sinon
+  l'APK local ne pourra pas mettre à jour l'APK publié.
+- Vérification : `apksigner verify --print-certs app-release.apk` affiche l'empreinte du
+  certificat (la CI le fait à chaque build).
 
 ---
 

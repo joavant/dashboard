@@ -1,8 +1,25 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+// Signature de publication.
+//
+// Le fichier `android/key.properties` (généré par la CI à partir des secrets
+// du dépôt, ou localement par `tools/generate-keystore.sh`) décrit la clé de
+// signature. Tant qu'il est absent, la build de publication retombe sur la
+// clé de debug : le certificat change alors à chaque build et l'application
+// ne peut pas être mise à jour par-dessus une installation existante.
+val keystorePropertiesFile = rootProject.file("key.properties")
+val keystoreProperties = Properties()
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+val hasReleaseKeystore = keystorePropertiesFile.exists()
 
 android {
     namespace = "com.joavant.dashboard"
@@ -29,11 +46,31 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            // Clé de signature de publication : stable d'une version à l'autre.
+            create("publication") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storePassword = keystoreProperties.getProperty("storePassword")
+                storeType = keystoreProperties.getProperty("storeType", "pkcs12")
+                storeFile = rootProject.file(
+                    keystoreProperties.getProperty("storeFile") ?: "release-keystore.p12",
+                )
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKeystore) {
+                signingConfigs.getByName("publication")
+            } else {
+                // Repli (développement local, fork) : le certificat de debug
+                // changera à chaque build, l'application ne pourra donc pas être
+                // mise à jour par-dessus une installation existante.
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }

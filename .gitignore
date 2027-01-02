@@ -49,3 +49,11 @@ app.*.map.json
 
 # Node (harnais de vérification de la démo)
 node_modules/
+
+# Signature Android : la clé privée et ses mots de passe ne doivent jamais
+# être versionnés (la CI restaure la clé depuis les secrets du dépôt).
+android/key.properties
+android/release-keystore.p12
+*.jks
+*.keystore
+*.p12

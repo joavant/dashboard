@@ -1,0 +1,131 @@
+name: Bootstrap signing key
+
+# Génère la clé de signature de publication de l'application Android et la
+# dépose dans les secrets du dépôt.
+#
+# Pourquoi : tant que l'APK est signé avec la clé de debug du runner
+# (`signingConfig = signingConfigs.getByName("debug")`), le certificat change à
+# chaque build. Android refuse alors toute mise à jour par-dessus une
+# installation existante (« le certificat n'est pas mis à jour »).
+#
+# La clé n'est jamais écrite dans le dépôt : elle vit uniquement dans les
+# secrets GitHub Actions.
+
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Régénérer la clé (NOUVEAU certificat : l'application devra être désinstallée puis réinstallée)"
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Check the existing key
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh secret list 2>/dev/null | grep -q '^ANDROID_KEYSTORE_BASE64'; then
+            if [ "${{ inputs.force }}" != "true" ]; then
+              echo "::error::La clé de signature existe déjà dans les secrets. Relancer avec force=true pour la régénérer (nouveau certificat)."
+              exit 1
+            fi
+            echo "::warning::Régénération forcée : le certificat de l'application change."
+          fi
+
+      - name: Generate the keystore
+        id: key
+        shell: bash
+        run: |
+          set -euo pipefail
+          PASSWORD="$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 32)"
+          echo "::add-mask::$PASSWORD"
+          keytool -genkeypair -v \
+            -keystore release-keystore.p12 \
+            -storetype PKCS12 \
+            -alias joavant-dashboard \
+            -keyalg RSA \
+            -keysize 4096 \
+            -validity 10000 \
+            -storepass "$PASSWORD" \
+            -keypass "$PASSWORD" \
+            -dname "CN=joavant.dashboard, OU=Dashboard Personnel, O=joavant, C=FR"
+          base64 -w0 release-keystore.p12 > keystore.b64
+          FINGERPRINT=$(keytool -list -v -keystore release-keystore.p12 \
+            -storepass "$PASSWORD" -alias joavant-dashboard \
+            | grep -i 'SHA256:' | head -1 | sed 's/^[[:space:]]*//')
+          echo "PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+          echo "FINGERPRINT=$FINGERPRINT" >> "$GITHUB_ENV"
+          {
+            echo "### 🔐 Clé de signature de publication"
+            echo
+            echo "- Alias : \`joavant-dashboard\`"
+            echo "- Certificat : \`$FINGERPRINT\`"
+            echo "- Validité : 10000 jours (~27 ans)"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Les secrets du dépôt ne peuvent pas toujours être écrits par le
+      # jeton du workflow : en cas d'échec, la clé est depositée en artefact
+      # pour que le dépôt puisse la récupérer manuellement.
+      - name: Store the key in the repository secrets
+        id: store
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh secret set ANDROID_KEYSTORE_BASE64 --body-file keystore.b64
+          gh secret set ANDROID_KEYSTORE_PASSWORD --body "$PASSWORD"
+          gh secret set ANDROID_KEY_ALIAS --body "joavant-dashboard"
+          gh secret set ANDROID_KEY_PASSWORD --body "$PASSWORD"
+          echo "Secrets enregistrés : ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
+
+      - name: Publish the key as an artifact (manual fallback)
+        if: steps.store.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-signing-key
+          path: |
+            release-keystore.p12
+            keystore.b64
+            android/key.properties
+          retention-days: 30
+
+      - name: Report the manual fallback
+        if: steps.store.outcome == 'failure'
+        run: |
+          {
+            echo "### ⚠️ Écriture des secrets impossible"
+            echo
+            echo "L'artefact \`release-signing-key\` contient la clé de signature."
+            echo "Pour l'activer, créer dans **Settings → Secrets and variables → Actions** :"
+            echo
+            echo "- \`ANDROID_KEYSTORE_BASE64\` : contenu de \`keystore.b64\` (une seule ligne)"
+            echo "- \`ANDROID_KEYSTORE_PASSWORD\` et \`ANDROID_KEY_PASSWORD\` : le mot de passe (dans \`android/key.properties\`)"
+            echo "- \`ANDROID_KEY_ALIAS\` : \`joavant-dashboard\`"
+            echo
+            echo "Empreinte du certificat : \`$FINGERPRINT\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report the certificate
+        run: |
+          {
+            echo "Certificat de signature : $FINGERPRINT"
+            echo "Les builds suivants signeront l'APK avec cette clé : le certificat ne changera plus."
+          } >> "$GITHUB_STEP_SUMMARY"
