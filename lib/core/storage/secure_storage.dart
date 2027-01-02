@@ -20,6 +20,12 @@ class SecureStorage {
 
   Future<String?> getPronoteLogin() => read('pronote.login');
 
+  /// Adresse du serveur Pronote de l'établissement (exemple :
+  /// `https://demo.index-education.net/pronote`).
+  Future<void> savePronoteServer(String server) => write('pronote.server', server);
+
+  Future<String?> getPronoteServer() => read('pronote.server');
+
   /// Mot de passe Pronote (hashé / token, jamais en clair).
   Future<void> savePronotePassword(String password) =>
       write('pronote.password', password);

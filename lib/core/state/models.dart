@@ -26,6 +26,17 @@ class CryptoPosition {
 
   double get value => price * quantity;
   double get pnl24h => value * (change24h / 100);
+
+  CryptoPosition copyWith({double? price, double? change24h, List<double>? history}) => CryptoPosition(
+        id: id,
+        symbol: symbol,
+        name: name,
+        price: price ?? this.price,
+        change24h: change24h ?? this.change24h,
+        quantity: quantity,
+        costBasis: costBasis,
+        history: history ?? this.history,
+      );
 }
 
 class FinanceTransaction {

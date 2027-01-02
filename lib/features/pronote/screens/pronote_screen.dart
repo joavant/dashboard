@@ -5,10 +5,16 @@ import '../../../core/state/models.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/state_view.dart';
+import '../data/pronote_connection.dart';
 import '../models/pronote_homework.dart';
+import 'pronote_connect_sheet.dart';
 
-/// Pronote : emploi du temps du jour, devoirs cochables, moyennes (noms complets)
-/// et vie scolaire. Saisie manuelle uniquement, aucune donnée d'identification en dur.
+/// Pronote : connexion au service, emploi du temps du jour, devoirs
+/// cochables, moyennes (noms complets) et vie scolaire.
+///
+/// Sans identifiants, le module fonctionne avec les données de démonstration ;
+/// dès qu'une connexion est établie, les données affichées proviennent de
+/// l'établissement et peuvent être synchronisées.
 class PronoteScreen extends ConsumerWidget {
   const PronoteScreen({super.key});
 
@@ -16,18 +22,32 @@ class PronoteScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return DashboardView(
       builder: (context, ref, d) {
-        final next = d.nextClass;
-        final avg = d.grades.isEmpty ? 0.0 : d.grades.map((g) => g.average).reduce((a, b) => a + b) / d.grades.length;
+        final connection = ref.watch(pronoteConnectionProvider);
+        final homework = connection.isConnected && connection.homework.isNotEmpty
+            ? connection.homework
+            : d.homework;
+        final schedule = connection.isConnected && connection.schedule.isNotEmpty
+            ? connection.schedule
+            : d.schedule;
+        final grades = connection.isConnected && connection.grades.isNotEmpty
+            ? connection.grades
+            : d.grades;
+        final next = _nextClass(schedule);
+        final avg = grades.isEmpty ? 0.0 : grades.map((g) => g.average).reduce((a, b) => a + b) / grades.length;
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
           children: [
+            _ConnectionCard(connection: connection),
+            const SizedBox(height: 14),
             _Pair(
               left: GlassCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     CardHeader(title: 'Emploi du temps du jour', trailing: GlassChip(label: Formatters.today(), selected: true, onTap: null)),
-                    for (final s in d.schedule) _SlotTile(slot: s, isNext: next?.time == s.time),
+                    for (final s in schedule) _SlotTile(slot: s, isNext: next?.time == s.time),
+                    if (schedule.isEmpty)
+                      Text('Aucun cours aujourd\'hui.', style: Theme.of(context).textTheme.labelSmall),
                   ],
                 ),
               ),
@@ -39,7 +59,9 @@ class PronoteScreen extends ConsumerWidget {
                       title: 'Devoirs à rendre',
                       trailing: GlassButton(label: 'Devoir', compact: true, onPressed: () => _showAddHomework(context, ref)),
                     ),
-                    for (final h in d.homework) _HomeworkTile(homework: h, ref: ref),
+                    for (final h in homework) _HomeworkTile(homework: h, ref: ref, connection: connection),
+                    if (homework.isEmpty)
+                      Text('Aucun devoir à rendre.', style: Theme.of(context).textTheme.labelSmall),
                   ],
                 ),
               ),
@@ -50,8 +72,8 @@ class PronoteScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    CardHeader(title: 'Moyennes par matière', subtitle: 'Trimestre 2 · Moyenne ${avg.toStringAsFixed(1)} / 20'),
-                    for (final g in d.grades) _GradeBar(grade: g),
+                    CardHeader(title: 'Moyennes par matière', subtitle: 'Moyenne ${avg.toStringAsFixed(1)} / 20'),
+                    for (final g in grades) _GradeBar(grade: g),
                   ],
                 ),
               ),
@@ -89,6 +111,99 @@ class PronoteScreen extends ConsumerWidget {
           ],
         );
       },
+    );
+  }
+
+  static ScheduleSlot? _nextClass(List<ScheduleSlot> schedule) {
+    if (schedule.isEmpty) return null;
+    final now = DateTime.now();
+    final mins = now.hour * 60 + now.minute;
+    for (final s in schedule) {
+      final m = RegExp(r'^(\d{1,2})h(\d{2})').firstMatch(s.time);
+      if (m == null) continue;
+      final slotMins = int.parse(m.group(1)!) * 60 + int.parse(m.group(2)!);
+      if (slotMins > mins) return s;
+    }
+    return schedule.first;
+  }
+}
+
+/// Bandeau de connexion : état du service, identité de l'élève, synchronisation.
+class _ConnectionCard extends ConsumerWidget {
+  const _ConnectionCard({required this.connection});
+
+  final PronoteConnection connection;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final controller = ref.read(pronoteConnectionProvider.notifier);
+    final connected = connection.isConnected;
+    return GlassCard(
+      padding: const EdgeInsets.all(16),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: GlassTokens.cardDecoration(
+              radius: GlassTokens.radiusMd,
+              fillColor: connected ? GlassTokens.tint(GlassTokens.ok, 22) : GlassTokens.fillSubtle,
+            ),
+            child: Icon(
+              connected ? Icons.cloud_done_outlined : Icons.cloud_off_outlined,
+              size: 21,
+              color: connected ? GlassTokens.ok : GlassTokens.text2,
+            ),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  connected ? connection.establishment : 'Pronote · mode démonstration',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  connected
+                      ? '${connection.studentName} · ${connection.className} · ${formatPronoteSync(connection.lastSync)}'
+                      : 'Connectez votre espace élève pour afficher vos devoirs, votre emploi du temps et vos moyennes réels.',
+                  style: Theme.of(context).textTheme.labelSmall,
+                ),
+                if (connection.status == PronoteStatus.error && connection.error != null) ...[
+                  const SizedBox(height: 7),
+                  Text(connection.error!, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: GlassTokens.bad)),
+                ],
+                const SizedBox(height: 11),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  if (connected) ...[
+                    GlassButton(
+                      label: 'Synchroniser',
+                      icon: Icons.sync_rounded,
+                      compact: true,
+                      onPressed: () => controller.refresh(),
+                    ),
+                    GlassButton(
+                      label: 'Déconnexion',
+                      icon: Icons.logout_rounded,
+                      compact: true,
+                      onPressed: () => controller.disconnect(),
+                    ),
+                  ] else
+                    GlassButton(
+                      label: 'Se connecter',
+                      icon: Icons.lock_open_rounded,
+                      compact: true,
+                      onPressed: () => PronoteConnectSheet.show(context),
+                    ),
+                ]),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -152,9 +267,11 @@ class _SlotTile extends StatelessWidget {
 }
 
 class _HomeworkTile extends StatelessWidget {
-  const _HomeworkTile({required this.homework, required this.ref});
+  const _HomeworkTile({required this.homework, required this.ref, required this.connection});
+
   final PronoteHomework homework;
   final WidgetRef ref;
+  final PronoteConnection connection;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -162,7 +279,18 @@ class _HomeworkTile extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            GlassCheckbox(checked: homework.done, label: homework.title, onChanged: (_) => ref.read(dashboardProvider.notifier).toggleHomework(homework.id)),
+            GlassCheckbox(
+              checked: homework.done,
+              label: homework.title,
+              onChanged: (_) {
+                final next = !homework.done;
+                if (connection.isConnected) {
+                  ref.read(pronoteConnectionProvider.notifier).toggleHomework(homework.id, next);
+                } else {
+                  ref.read(dashboardProvider.notifier).toggleHomework(homework.id);
+                }
+              },
+            ),
             const SizedBox(width: 6),
             Expanded(
               child: Column(

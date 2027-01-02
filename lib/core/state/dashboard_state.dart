@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import 'models.dart';
+import '../api/coingecko_client.dart';
 import '../theme/app_theme.dart';
 import '../../features/tasks/models/task.dart';
 import '../../features/calories/models/meal.dart';
@@ -229,6 +230,41 @@ class DashboardController extends StateNotifier<AsyncValue<DashboardData>> {
 
   Future<void> addSavingsGoal({required String name, required double current, required double target}) =>
       _update((d) => d.copyWith(savingsGoals: [...d.savingsGoals, SavingsGoal(name: name.trim(), current: current, target: target)]));
+
+  /// Applique les cotations crypto en direct aux positions existantes.
+  ///
+  /// Les positions sans correspondance avec l'API conservent leur valeur
+  /// (l'utilisateur peut suivre des actifs hors des indices suivis).
+  Future<void> applyLiveCryptoQuotes(Map<String, CryptoQuote> quotes) =>
+      _update((d) => d.copyWith(
+            cryptoPositions: [
+              for (final position in d.cryptoPositions)
+                _applyQuote(position, quotes),
+            ],
+          ));
+
+  static CryptoPosition _applyQuote(CryptoPosition position, Map<String, CryptoQuote> quotes) {
+    final quote = quotes[position.symbol.toUpperCase()];
+    if (quote == null || quote.usdPrice <= 0) return position;
+    return position.copyWith(
+      price: quote.usdPrice,
+      change24h: quote.usd24hChangePct,
+      history: [...position.history.skip(position.history.length - 5), quote.usdPrice],
+    );
+  }
+
+  /// Applique les données synchronisées depuis Pronote (devoirs, emploi du
+  /// temps, moyennes). Les champs non fournis sont conservés.
+  Future<void> applyPronoteData({
+    List<PronoteHomework>? homework,
+    List<ScheduleSlot>? schedule,
+    List<PronoteGrade>? grades,
+  }) =>
+      _update((d) => d.copyWith(
+            homework: homework ?? d.homework,
+            schedule: schedule ?? d.schedule,
+            grades: grades ?? d.grades,
+          ));
 }
 
 // --- Formatteurs partagés (fr-FR / USD, chiffres tabulaires) ---

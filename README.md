@@ -1,24 +1,39 @@
 # Dashboard Personnel — Liquid Glass
 
-Dashboard personnel tout-en-un : **vue d'ensemble**, **tâches & routines**, **calories**,
-**crypto**, **devoirs Pronote** et **finances**.
+Dashboard personnel **100 % web** (PWA) : **vue d'ensemble**, **agenda & calendrier**,
+**tâches & routines**, **calories**, **crypto**, **devoirs Pronote** et **finances**.
 
 La direction artistique *Liquid Glass* (translucidité calibrée, flou 24 px, reflet supérieur,
 chiffres tabulaires) est **partagée entre la démo web et l'application Android** : les tokens
 vivent dans `web-assets/styles/main.css` et `lib/core/theme/app_theme.dart`.
 
+> **Direction du projet** : le produit est désormais une application web installable
+> (PWA, hors ligne, données locales). Le chemin Android / Flutter est conservé tel quel
+> dans `lib/` et `android/` comme implémentation de référence, mais **aucun effort
+> supplémentaire n'y est investi** : les nouvelles fonctionnalités sont web d'abord.
+
 ---
 
-## 1. Démo web (Liquid Glass)
+## 1. Application web (Liquid Glass)
 
 | Fichier | Rôle |
 |---|---|
 | `web-assets/index.html` | Entry point servi par GitHub Pages (chemins relatifs `styles/`, `vendor/`, `scripts/`) |
 | `index.html` | même coquille, chemins préfixés `web-assets/` (ouverture directe depuis le dépôt) |
 | `demo.html` | idem — point d'entrée « démo » de la showcase |
-| `web-assets/styles/main.css` | tokens glass, thème, responsive |
-| `web-assets/scripts/app.js` | état dérivé, 6 vues, interactions, modales, palette ⌘K, GSAP, Three.js |
+| `web-assets/styles/main.css` | tokens glass, thème, responsive, 8 modules |
+| `web-assets/scripts/app.js` | état dérivé, 8 vues, interactions, modales, palette ⌘K, raccourcis, PWA |
+| `web-assets/scripts/pronote.js` | client Pronote pour navigateur (BigInt RSA, MD5, session, appels chiffrés) |
+| `web-assets/manifest.webmanifest` | métadonnées PWA (nom, icônes, raccourcis, display standalone) |
+| `web-assets/sw.js` | service worker : coquille hors ligne, API vivantes exclues |
+| `sw.js` | service worker racine (points d'entrée `index.html` / `demo.html`) |
+| `web-assets/assets/` | icônes SVG + PNG 192/512 générées par `tools/make-icons.mjs` |
 | `web-assets/vendor/` | `three.min.js` (0.160.0) + `gsap.min.js` (3.12.5) vendorisés pour un rendu hors-ligne identique |
+| `tools/pronote-proxy.mjs` | proxy CORS local (contournement des restrictions navigateur → Pronote) |
+| `tools/verify-demo.js` | harnais jsdom de la démo (**531** contrôles) |
+| `tools/verify-integration.js` | harnais jsdom des parcours utilisateurs (**66** contrôles) |
+| `tools/verify-proxy.mjs` | test d'intégration du proxy (**14** contrôles) |
+| `tools/verify-pronote-client.mjs` | serveur Pronote mocké chiffré (**27** contrôles) |
 
 ### Tokens Liquid Glass (source de vérité)
 
@@ -35,31 +50,130 @@ saturation, seul le voile change — la lisibilité n'est jamais sacrifiée.
 
 ### Fonctionnalités
 
-- 6 vues cohérentes : Vue d'ensemble, Tâches, Calories, Crypto, Pronote, Finances.
-- Icônes **vectorielles distinctives** par module (SVG inline, aucun emoji, aucune puce uniforme).
-- Chiffres tabulaires (`font-variant-numeric: tabular-nums`) et **aucune troncature** :
-  noms complets des matières sur Pronote, étiquette « Auj. » complète sur l'historique 7 jours.
-- Interactions fonctionnelles : filtres de priorité/étiquette, cases à cocher, bascule
-  Liste/Kanban persistée, modales (+ Tâche, + Verre d'eau, + Ajouter un aliment, + Devoir,
-  + Objectif, + Transaction, + Ajouter un actif), palette de commandes ⌘K (clavier
-  ↑ ↓ ↵ Échap, recherche de vues / actions / tâches / devoirs).
-- Animations : transitions entre vues, stagger d'entrée, retour visuel au clic, `prefers-reduced-motion` respecté.
-- Arrière-plan Three.js discret (sonde WebGL avant création du renderer) + fallback CSS.
-- Persistance locale (`localStorage`, clé `liquid_dashboard_data_v2`) avec gestion du
-  quota dépassé.
+**Modules (8)**
+
+- **Vue d'ensemble** : KPI calories / crypto / patrimoine / tâches, courbes d'évolution,
+  météo en direct, minuteur de concentration, agenda du jour, prochaines échéances.
+- **Agenda & calendrier** : grille mensuelle (42 cases, lundi en tête), navigation par mois,
+  rendez-vous modifiables (date, heure, lieu, note, couleur), fusion automatique des tâches à
+  échéance et des devoirs Pronote dans le calendrier, liste des 7 prochains jours,
+  **export iCalendar (.ics)** et **import .ics**.
+- **Tâches & routines** : liste + Kanban (glisser-déposer), filtres priorité / catégorie,
+  création / édition / suppression, date d'échéance, tableaux de bord de productivité
+  (taux de complétion, avancement par priorité, charge par catégorie, échéances 7 jours).
+  Les **routines** se répètent automatiquement : chaque jour, les jours ouvrés, chaque
+  semaine, toutes les 2 semaines, chaque mois ou chaque année — terminer une routine en
+  crée la suivante à la bonne date (fin de mois et 29 février gérés).
+- **Calories** : bilan énergétique, macro-branches, hydratation, donut des macronutriments,
+  conseils nutritionnels automatiques.
+- **Notes** : bloc-notes local (texte, couleur, épinglage), recherche instantanée,
+  aperçu sur la vue d'ensemble, export **Markdown**, recherche dans la palette ⌘K.
+- **Crypto** : valorisation, PnL 24 h / non réalisé, allocation du portefeuille,
+  performance par actif, cours publics CoinGecko en direct.
+- **Pronote** : connexion réelle (URL, identifiant, mot de passe, proxy), devoirs,
+  emploi du temps, moyennes par matière et moyenne de classe, validation des devoirs
+  renvoyée au serveur. *Mode démo* explicite tant qu'aucune authentification n'a réussi.
+- **Finances** : comptes, flux de trésorerie, donut par catégorie, objectifs d'épargne,
+  suivi du budget mensuel (consommation, projection de fin de mois, budget restant / jour),
+  taux d'épargne, convertisseur et taux de change en direct (BCE / Frankfurter).
+  Les **charges récurrentes** (loyer, abonnement, salaire) se déclarent en une fois :
+  chaque gabarit porte un montant, une fréquence (quotidien, jours ouvrés, hebdomadaire,
+  bihebdomadaire, mensuel, annuel) et une première échéance. À chaque échéance atteinte,
+  une vraie transaction est enregistrée et le gabarit passe à l'occurrence suivante ;
+  la création est **idempotente** (recharger la page ne duplique rien), les échéances
+  de fin de mois et du 29 février sont gérées, et une transaction ponctuelle reste
+  ponctuelle (aucun gabarit créé). La vue Finances liste les prochaines occurrences
+  et le **total mensuel récurrent**.
+
+**Données en direct** (toutes sans clé ni compte, avec repli hors ligne)
+
+| Service | Usage | Repli |
+|---|---|---|
+| CoinGecko | cours crypto | dernières valeurs connues |
+| Open-Meteo | météo actuelle + prévisions | météo de démonstration |
+| Open-Meteo Geocoding | recherche de ville par nom | coordonnées conservées |
+| Frankfurter (BCE) | taux de change EUR → USD/GBP/JPY/CHF/CAD | taux de démonstration |
+
+**Capacités web natives**
+
+- **PWA installable** : manifeste complet, icônes 192/512 + maskable, service worker
+  (coquille hors ligne, API vivantes jamais mises en cache), raccourcis d'application,
+  métadonnées iOS (`apple-touch-icon`, `apple-mobile-web-app-*`).
+- **Notifications du navigateur** : permission demandée explicitement, rappel des tâches
+  du jour et fin de session de concentration.
+- **Minuteur de concentration** : anneau de progression, reprise après expiration de l'onglet
+  (`endsAt` horodaté), durée réglable.
+- **Raccourcis clavier à accord** : `g` + `h/t/c/k/p/f/a` (navigation), `n` + `t/m/d/g/x/a/p/v`
+  (création), `e c` (export calendrier), `r` + `p/m/t` (rafraîchir), `v k`, `t g`,
+  `w` (verre d'eau), `s` (rafraîchir tout), `?` (palette), `1`–`7` (vues directes).
+- **Palette de commandes ⌘K** : navigation, actions, et recherche dans les tâches, devoirs,
+  événements, transactions et objectifs d'épargne.
+- **Saisie en langage naturel** : « demain », « vendredi », « dans 3 jours », « 12 mars »,
+  « 12/03 14h30 » sont interprétés pour les échéances de tâches et les événements.
+- **Import CSV** : transactions et tâches relues depuis n'importe quel tableur —
+  séparateur `;` ou `,` détecté, guillemets gérés, en-têtes français ou anglais,
+  montants au format français (`-64,80`) ou international (`12.5`), doublons ignorés,
+  lignes invalides signalées sans interrompre l'import.
+- **Application installable** : bouton « Installer l'application » dans les réglages
+  (API `beforeinstallprompt`), partage de l'agenda via l'API Web Share (repli sur le
+  presse-papier) et synchronisation automatique entre onglets ouverts.
+- **Suppressions annulables** :Supprimer une tâche, un événement ou un aliment
+  propose « Annuler » pendant quelques secondes.
+- **Portabilité des données** : export/import **JSON** (sauvegarde complète),
+  export **CSV** (transactions, tâches), **import CSV** (transactions, tâches) et
+  export/import **iCalendar (.ics)**.
+- **Accessibilité clavier** : la modale piège le focus (Tab et Maj+Tab y restent),
+  le focus revient au bouton qui l'a ouverte à la fermeture — même si la vue a été
+  re-rendue entre-temps (le contrôle est retrouvé par son identité, pas par sa
+  référence) — et Échap ferme toujours la fenêtre courante, sans laisser le focus
+  piégé dans une modale fermée.
+- **Offline-first** : tout l'état vit dans `localStorage` (clé `liquid_dashboard_data_v2`),
+  la coquille est servie depuis le cache, aucune donnée n'est envoyée à un serveur.
+  Les **derniers cours, la météo et les taux de change réels** sont conservés à part
+  (clé `liquid_dashboard_live_v1`) et réappliqués au démarrage : hors ligne, le tableau de
+  bord affiche des données réelles plutôt que le jeu de démonstration. Les libellés
+  indiquent alors « Derniers prix connus · actualisés il y a 12 min ».
 
 ### Servir la démo
 
 ```bash
-cd web-assets && python3 -m http.server 8080
+npm run serve          # python3 -m http.server 8080 --directory web-assets
 # puis http://localhost:8080
 ```
 
 ---
 
-## 2. Application Android (Flutter)
+## 2. Connexion Pronote (web)
 
-### Architecture
+Les serveurs Pronote n'envoient pas d'en-tête CORS : une page web ne peut donc pas
+appellationner l'espace élève d'un établissement. Le proxy local relaie les requêtes
+et ajoute les en-têtes nécessaires.
+
+```bash
+npm run proxy          # node tools/pronote-proxy.mjs --port 8787
+# → Proxy Pronote : http://127.0.0.1:8787/pronote
+```
+
+Puis, dans la démo : **Connexion Pronote** → *Proxy Pronote* = `http://127.0.0.1:8787/pronote`.
+
+- Le proxy **n'enregistre rien** : il ne relaie que la requête émise par le navigateur
+  (URL, méthode, en-têtes, corps). Les identifiants Pronote ne quittent jamais votre poste.
+- Seuls les domaines Pronote / Index Education sont acceptés
+  (`PRONOTE_ALLOWED_HOSTS`, séparés par des virgules) ; toute autre cible renvoie `403`.
+- Le protocole appliqué par le client web est le même que celui de l'application Flutter :
+  session `Start(...)` de la page d'accueil → `FonctionParametres` → `Identification` →
+  résolution du challenge → `Authentification` → `ParametresUtilisateur` → appels
+  `appelfonction` chiffrés (AES-128-CBC + DEFLATE + MD5).
+
+> Aucun identifiant n'est stocké dans le dépôt ni dans la démo publique : la connexion
+> vit uniquement dans la session du navigateur.
+
+---
+
+## 3. Application Android (Flutter) — implémentation de référence
+
+> Conservée telle quelle pour l'historique du projet. **Le développement se fait désormais
+> côté web** : ce dossier n'est plus mis à jour.
 
 ```
 lib/
@@ -70,70 +184,92 @@ lib/
 │   ├── storage/database.dart     # SQLite v2 + SqliteDashboardStore (InMemoryDashboardStore en test)
 │   ├── theme/app_theme.dart      # GlassTokens + AppTheme.dark()
 │   └── widgets/                  # glass.dart, ambient_background.dart, app_shell.dart, state_view.dart
-└── features/{overview,tasks,calories,crypto,pronote,finance}/screens/
+└── features/{overview,tasks,calories,crypto,pronote,finance}/
+    ├── data/                     # clients Pronote, contrôleur crypto live
+    ├── screens/                  # 6 modules + feuille de connexion Pronote
+    └── models/                   # modèles de domaine
 ```
 
 - **Un seul état partagé** (`DashboardController` → `DashboardData`) : la vue d'ensemble et les
-  5 modules lisent les mêmes sélecteurs (KPI, totaux, planning, devoirs), ce qui garantit la
-  cohérence des données entre les vues.
+  5 modules lisent les mêmes sélecteurs (KPI, totaux, planning, devoirs).
 - **Coque commune** `AppShell` : header homogène, rail (≥ 840 dp) ou dock tactile (< 840 dp),
-  palette de commandes (équivalent ⌘K), transitions douces entre les modules.
+  palette de commandes, transitions douces entre les modules.
 - **Verre liquide** : `GlassCard` (flou 24 px, bordure 1 px 9 %, reflet 14 %), `GlassButton`,
-  `GlassChip`, `GlassSegmented`, `GlassCheckbox` 48 dp, `GlassMeter`, `GlassBadge`, `KpiCard`,
-  `showGlassSheet` (feuille modale scrollable, insensible au clavier).
-- **Ergonomie tactile** : zones de clic ≥ 44 dp, cibles de 48 dp, marges safe-area,
-  grilles 1/2/4 colonnes sans débordement, aucun `RenderFlex` contraint en hauteur fixe.
+  `GlassChip`, `GlassSegmented`, `GlassCheckbox` 48 dp, `GlassMeter`, `GlassBadge`, `KpiCard`.
 - `AmbientBackground` reproduit le champ de lueurs de la démo (`CustomPaint`, respecte
   `MediaQuery.disableAnimations`).
 
-### Lancer / construire
+### Connexion Pronote (Flutter)
 
-```bash
-flutter pub get
-flutter run                 # appareil ou émulateur Android
-flutter test                # tests widgets (5 scénarios, stockage en mémoire)
-flutter build apk --release
-```
+| Fichier | Rôle |
+|---|---|
+| `lib/features/pronote/data/pronote_protocol.dart` | session, version serveur, appels `appelfonction` chiffrés |
+| `lib/features/pronote/data/pronote_crypto.dart` | AES-128-CBC (implémentation native), MD5/SHA-256, DEFLATE, RSA PKCS#1 v1.5 |
+| `lib/features/pronote/data/pronote_client.dart` | login, devoirs, emploi du temps, moyennes, validation de devoirs |
+| `lib/features/pronote/data/pronote_connection.dart` | contrôleur Riverpod de connexion / synchronisation |
+| `lib/features/pronote/screens/pronote_connect_sheet.dart` | feuille de saisie des identifiants (stockage chiffré) |
+| `lib/core/storage/secure_storage.dart` | URL, identifiant et mot de passe dans le keystore Android |
 
-Le manifeste Android demande la permission `INTERNET` (cours publics, connexion Pronote) et
-utilise un thème de lancement noir (`values/styles.xml`, `values-night/styles.xml`).
+- Les identifiants sont saisis **par l'utilisateur**, conservés dans le stockage sécurisé
+  (`EncryptedSharedPreferences` / keystore) et **jamais committés**.
+- AES-128 est implémenté dans le projet (sans dépendance externe) et validé par les
+  vecteurs **FIPS-197** et **NIST SP 800-38A** dans `test/pronote_protocol_test.dart`.
 
 ---
 
-## 3. CI
+## 4. CI
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test` (7 tests widgets), APK release en artefact, rapport publié dans la PR |
-| `.github/workflows/pages.yml` | job `verify-demo` (288 contrôles jsdom) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/pages.yml` | job `verify-demo` (978 contrôles jsdom + 71 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
+
+La démo est publiée sur **https://joavant.github.io/dashboard/**.
 
 ---
 
-## 4. Vérification
+## 5. Vérification
 
 Tout est exécuté en CI à chaque push et sur chaque pull request :
 
 | Contrôle | Résultat |
 |---|---|
-| `flutter analyze` | 0 erreur, 0 warning |
-| `flutter test` | **7/7** tests widgets (viewport 390 × 844) |
-| `flutter build apk --release` | APK généré (≈ 52 Mo) |
-| Harnais jsdom de la démo (`tools/verify-demo.js`) | **288/288** contrôles, 0 erreur console |
+| Harnais jsdom de la démo (`tools/verify-demo.js`) | **978/978** contrôles, 0 erreur console |
+| Harnais de parcours (`tools/verify-integration.js`) | **71/71** contrôles |
+| Test d'intégration du proxy (`tools/verify-proxy.mjs`) | **14/14** contrôles |
+| Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **41/41** contrôles |
+| Service workers (`tools/verify-service-worker.mjs`) | **30/30** contrôles |
 
-Le harnais de la démo couvre : tokens CSS exacts, icônes vectorielles distinctes, les 6 vues
-et leur cohérence de données, la palette ⌘K au clavier, les 6 modales d'ajout, les filtres,
-le Kanban, l'hydratation, le responsive, le mode « mouvement réduit », le quota de stockage
-et la persistance `localStorage`.
+Le harnais de la démo couvre : tokens CSS exacts, icônes vectorielles distinctives, les 8 vues
+et leur cohérence de données, la palette ⌘K au clavier, les modales d'ajout, les filtres,
+le Kanban, l'hydratation, le responsive, le mode « mouvement réduit », le quota de stockage,
+la persistance `localStorage`, le client Pronote embarqué, les cotations crypto en direct,
+la météo et les taux de change en direct, l'agenda mensuel, la saisie de dates en langage
+naturel, l'import CSV (transactions et tâches), les tâches répétées, le module Notes,
+l'annulation des suppressions, la synchronisation entre onglets, l'installation PWA,
+le cache des données en direct hors ligne, les analyses, le format iCalendar et le
+repli hors ligne.
+
+Le harnais de parcours couvre : persistance entre deux chargements, cycle complet d'un
+événement d'agenda et d'une tâche, export/import JSON, export/import iCalendar, raccourcis
+clavier à accord, minuteur de concentration et notifications, chemin d'enregistrement du
+service worker sur les trois points d'entrée, état de démonstration explicite de Pronote,
+saisie en langage naturel (« demain », « vendredi », « dans 3 jours », « 12 mars »).
 
 ```bash
-npm i jsdom@26
-node tools/verify-demo.js
+npm i
+npm run verify          # les 5 harnais
 ```
 
-En local, l'application se lance et se teste avec :
+Le harnais des service workers ne nécessite aucun navigateur : il évalue `sw.js`
+et `web-assets/sw.js` dans une machine virtuelle JavaScript munie d'un double de
+l'API Cache Storage, puis vérifie le préchargement de la coquille, l'éviction
+des caches obsolètes, la stratégie réseau-d'abord pour la navigation,
+cache-d'abord pour les ressources statiques, l'absence de mise en cache des
+appels d'API vivants (crypto, météo, taux de change) et le repli hors ligne.
+
+En local, l'application web se lance avec :
 
 ```bash
-flutter pub get
-flutter run
-flutter test
+npm run serve
 ```
