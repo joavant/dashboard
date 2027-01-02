@@ -268,13 +268,21 @@ appliquées :
 
 - La clé privée **n'est jamais versionnée** : `.gitignore` exclut `android/key.properties`,
   `android/release-keystore.p12`, `*.jks`, `*.keystore`, `*.p12`.
-- La clé est créée une fois par le workflow **Bootstrap signing key** (onglet *Actions* →
-  *Run workflow*), qui la dépose dans les secrets et affiche l'empreinte SHA-256 du
-  certificat. Cette empreinte est publiée dans les notes de la release : elle doit rester
-  **identique** d'une version à l'autre.
-- Pour une build locale signée : `tools/generate-keystore.sh` (génère la clé et
-  `android/key.properties`). La clé locale doit être identique à celle des secrets, sinon
-  l'APK local ne pourra pas mettre à jour l'APK publié.
+- Mise en place (une seule fois, en local — le jeton du workflow GitHub Actions n'a pas
+  la permission d'écrire dans l'API des secrets du dépôt) :
+
+  ```bash
+  tools/generate-keystore.sh   # crée la clé (openssl) + android/key.properties
+  tools/install-secrets.sh     # dépose la clé dans les secrets du dépôt (gh)
+  ```
+
+  Le workflow **Bootstrap signing key** (onglet *Actions* → *Run workflow*) fait la même
+  chose depuis la CI et dépose la clé en artefact `release-signing-key` si l'écriture
+  des secrets est refusée.
+- L'empreinte SHA-256 du certificat est affichée par la CI à chaque build et publiée dans
+  les notes de la release : elle doit rester **identique** d'une version à l'autre.
+- Pour une build locale signée : la clé locale doit être identique à celle des secrets,
+  sinon l'APK local ne pourra pas mettre à jour l'APK publié.
 - Vérification : `apksigner verify --print-certs app-release.apk` affiche l'empreinte du
   certificat (la CI le fait à chaque build).
 
