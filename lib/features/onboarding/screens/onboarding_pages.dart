@@ -189,7 +189,7 @@ class _OnboardingProfilePageState extends ConsumerState<OnboardingProfilePage> {
           onChanged: _onNameChanged,
           onSubmitted: (_) => _persistName(),
           decoration: const InputDecoration(
-            labelText: 'Prénom (facultatif)',
+            labelText: 'Prénom',
             hintText: 'Camille',
             prefixIcon: Icon(Icons.badge_outlined, size: 19),
           ),
@@ -525,8 +525,8 @@ class _OnboardingPronotePageState extends ConsumerState<OnboardingPronotePage> {
           keyboardType: TextInputType.url,
           autocorrect: false,
           decoration: const InputDecoration(
-            labelText: 'Adresse de l’espace élève',
-            hintText: 'https://mon-etablissement.index-education.net/pronote',
+            labelText: 'Adresse Pronote',
+            hintText: 'https://etablissement.fr/pronote',
             prefixIcon: Icon(Icons.dns_outlined, size: 19),
           ),
         ),

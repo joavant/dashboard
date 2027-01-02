@@ -189,20 +189,33 @@ class _OnboardingActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isLast = index >= last;
+    // Les libellés sont élastiques : sur un écran étroit (ou une police de
+    // test large), le texte est tronqué au lieu de déborder.
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 6, 20, 18),
       child: Row(
         children: [
-          if (index == 0)
-            TextButton(onPressed: busy ? null : onSkipAll, child: const Text('Configurer plus tard'))
-          else
-            TextButton(onPressed: busy ? null : onPrevious, child: const Text('Précédent')),
-          const Spacer(),
-          GlassButton(
-            label: isLast ? 'Terminer' : 'Suivant',
-            icon: isLast ? Icons.check_rounded : Icons.arrow_forward_rounded,
-            primary: true,
-            onPressed: busy ? () {} : onNext,
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: busy ? null : (index == 0 ? onSkipAll : onPrevious),
+                child: Text(
+                  index == 0 ? 'Configurer plus tard' : 'Précédent',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: GlassButton(
+              label: isLast ? 'Terminer' : 'Suivant',
+              icon: isLast ? Icons.check_rounded : Icons.arrow_forward_rounded,
+              primary: true,
+              onPressed: busy ? () {} : onNext,
+            ),
           ),
         ],
       ),
