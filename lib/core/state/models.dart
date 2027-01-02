@@ -2,6 +2,9 @@ import '../../features/tasks/models/task.dart';
 import '../../features/calories/models/meal.dart';
 import '../../features/finance/models/bank_account.dart';
 import '../../features/pronote/models/pronote_homework.dart';
+import '../scheduling/scheduler.dart';
+import 'item.dart';
+import 'unified_items.dart';
 
 class CryptoPosition {
   const CryptoPosition({
@@ -93,7 +96,8 @@ class PronoteGrade {
   final int coefficient;
 }
 
-/// Snapshot complet et immuable partagé entre la vue d'ensemble et les 5 modules.
+/// Snapshot complet et immuable partagé entre la vue « Aujourd'hui » et les
+/// 5 modules.
 class DashboardData {
   const DashboardData({
     required this.tasks,
@@ -113,6 +117,10 @@ class DashboardData {
     this.taskTagFilter,
     required this.tasksViewMode,
     this.displayName = '',
+    this.items = const <Item>[],
+    this.planStartMin = kDefaultPlanStartMin,
+    this.planEndMin = kDefaultPlanEndMin,
+    this.approvedPreemptions = const <String>{},
   });
 
   final List<Task> tasks;
@@ -135,6 +143,49 @@ class DashboardData {
   /// Prénom saisi pendant l'assistant de première utilisation (accueil
   /// personnalisé). Vide si l'utilisateur ne l'a pas renseigné.
   final String displayName;
+
+  /// Éléments unifiés **stockés** (capturés rapidement dans l'application).
+  ///
+  /// Les tâches et les devoirs Pronote ne sont pas copiés ici : ils sont
+  /// projetés à la volée par [unifiedItems]. Seuls les éléments capturés
+  /// (qui n'existent dans aucun module) sont persistés.
+  final List<Item> items;
+
+  /// Plage horaire de travail (minutes depuis minuit) : c'est la fenêtre dans
+  /// laquelle le planificateur réorganise les éléments flexibles.
+  final int planStartMin;
+  final int planEndMin;
+
+  /// Conflits de priorité équivalente validés par l'utilisateur
+  /// (clé `nouveau>bloqué`).
+  final Set<String> approvedPreemptions;
+
+  /// Tous les éléments à faire, quelle que soit leur provenance : tâches,
+  /// devoirs Pronote et captures rapides sont réifiés sous la même forme.
+  List<Item> get unifiedItems => buildUnifiedItems(
+        tasks: tasks,
+        homework: homework,
+        items: items,
+      );
+
+  /// Configuration du plan du jour.
+  PlanConfig get planConfig => PlanConfig(
+        startMin: planStartMin,
+        endMin: planEndMin,
+        horizonDays: 7,
+      );
+
+  /// Blocs immuables de la journée : les cours de l'emploi du temps ne sont
+  /// jamais déplacés.
+  List<FixedBlock> get fixedBlocks => _fixedBlocksFromSchedule(schedule);
+
+  /// Plan du jour : placements flexibles, reports et conflits à arbitrer.
+  SchedulePlan get dayPlan => buildSchedule(
+        items: unifiedItems,
+        config: planConfig,
+        fixedBlocks: fixedBlocks,
+        approvedPreemptions: approvedPreemptions,
+      );
 
   // --- Sélecteurs partagés (garantissent la cohérence overview ↔ modules) ---
   int get totalKcal => meals.fold(0, (s, m) => s + m.calories);
@@ -198,6 +249,10 @@ class DashboardData {
     String? taskTagFilter,
     String? tasksViewMode,
     String? displayName,
+    List<Item>? items,
+    int? planStartMin,
+    int? planEndMin,
+    Set<String>? approvedPreemptions,
     bool clearPriorityFilter = false,
     bool clearTagFilter = false,
   }) => DashboardData(
@@ -218,5 +273,26 @@ class DashboardData {
         taskTagFilter: clearTagFilter ? null : (taskTagFilter ?? this.taskTagFilter),
         tasksViewMode: tasksViewMode ?? this.tasksViewMode,
         displayName: displayName ?? this.displayName,
+        items: items ?? this.items,
+        planStartMin: planStartMin ?? this.planStartMin,
+        planEndMin: planEndMin ?? this.planEndMin,
+        approvedPreemptions: approvedPreemptions ?? this.approvedPreemptions,
       );
+}
+
+/// Traduit l'emploi du temps du jour en blocs immuables.
+///
+/// Les cours ne peuvent pas être déplacés : ils occupent leur créneau et
+/// tout le reste s'organise autour d'eux.
+List<FixedBlock> _fixedBlocksFromSchedule(List<ScheduleSlot> schedule) {
+  final blocks = <FixedBlock>[];
+  for (final slot in schedule) {
+    final times = RegExp(r'(\d{1,2})\s*h\s*(\d{2})').allMatches(slot.time).toList();
+    if (times.length < 2) continue;
+    final start = int.parse(times[0].group(1)!) * 60 + int.parse(times[0].group(2)!);
+    final end = int.parse(times[1].group(1)!) * 60 + int.parse(times[1].group(2)!);
+    if (end <= start) continue;
+    blocks.add(FixedBlock(dayOffset: 0, startMin: start, durationMin: end - start, label: slot.subject));
+  }
+  return blocks;
 }

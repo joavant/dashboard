@@ -5,7 +5,9 @@ import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
 import 'models.dart';
+import 'item.dart';
 import '../api/coingecko_client.dart';
+import '../capture/quick_capture.dart';
 import '../theme/app_theme.dart';
 import '../../features/tasks/models/task.dart';
 import '../../features/calories/models/meal.dart';
@@ -219,7 +221,7 @@ class DashboardController extends StateNotifier<AsyncValue<DashboardData>> {
 
   Future<void> addTask({required String title, TaskPriority priority = TaskPriority.medium, String tag = 'Cours', String due = 'Demain'}) =>
       _update((d) => d.copyWith(tasks: [
-            Task(id: _uuid.v4(), title: title.trim(), priority: priority, tag: tag.trim().isEmpty ? 'Général' : tag.trim(), due: due.trim().isEmpty ? 'Aujourd’hui' : due.trim()),
+            Task(id: _uuid.v4(), title: title.trim(), priority: priority, tag: tag.trim().isEmpty ? 'Général' : tag.trim(), due: due.trim().isEmpty ? 'Aujourd’hui' : due.trim(), createdAt: DateTime.now()),
             ...d.tasks,
           ]));
 
@@ -237,7 +239,72 @@ class DashboardController extends StateNotifier<AsyncValue<DashboardData>> {
       ));
 
   Future<void> setWater(int glasses) => _update((d) => d.copyWith(waterGlasses: glasses.clamp(0, d.waterGoal).toInt()));
+
   Future<void> drinkWater() => _update((d) => d.copyWith(waterGlasses: (d.waterGlasses + 1).clamp(0, d.waterGoal).toInt()));
+
+  // --- Éléments unifiés (« tout-en-un ») -----------------------------------
+
+  /// Ajoute un élément unifié stocké (capture rapide).
+  Future<void> addItem(Item item) =>
+      _update((d) => d.copyWith(items: [item, ...d.items]));
+
+  /// Capture une phrase en langage naturel et l'ajoute aux éléments unifiés.
+  ///
+  /// Le retour permet à l'interface d'afficher ce qui a été compris (titre
+  /// nettoyé, priorité, durée, échéance).
+  Future<Item> captureQuick(String text) async {
+    final parsed = parseCapture(text);
+    final item = parsed.toItem(id: _uuid.v4());
+    await addItem(item);
+    return item;
+  }
+
+  /// Bascule l'état d'un élément unifié stocké.
+  Future<void> toggleItem(String id) => _update((d) => d.copyWith(
+        items: [
+          for (final i in d.items)
+            if (i.id == id)
+              i.copyWith(status: i.isDone ? ItemStatus.todo : ItemStatus.done)
+            else
+              i,
+        ],
+      ));
+
+  /// Supprime un élément unifié stocké.
+  Future<void> deleteItem(String id) =>
+      _update((d) => d.copyWith(items: d.items.where((i) => i.id != id).toList()));
+
+  /// Bascule n'importe quel élément unifié, quelle que soit sa provenance.
+  ///
+  /// Les tâches et les devoirs Pronote restent la source de vérité de leur
+  /// module : on modifie la source, pas une copie.
+  Future<void> toggleUnifiedItem(Item item) async {
+    final sourceId = item.sourceId;
+    if (sourceId == null) {
+      await toggleItem(item.id);
+      return;
+    }
+    if (item.source == kSourceTasks) {
+      await toggleTask(sourceId);
+    } else if (item.source == kSourcePronote) {
+      await toggleHomework(sourceId);
+    } else {
+      await toggleItem(item.id);
+    }
+  }
+
+  /// Plage horaire de travail (minutes depuis minuit) utilisée par le
+  /// planificateur pour réorganiser les événements flexibles.
+  Future<void> setPlanRange(int startMin, int endMin) => _update((d) {
+        final start = startMin.clamp(0, 24 * 60 - 30);
+        final end = endMin.clamp(start + 30, 24 * 60);
+        return d.copyWith(planStartMin: start, planEndMin: end);
+      });
+
+  /// Valide un conflit de priorité équivalente : l'utilisateur autorise
+  /// l'élément à prendre la place de l'autre.
+  Future<void> approvePreemption(String key) =>
+      _update((d) => d.copyWith(approvedPreemptions: {...d.approvedPreemptions, key}));
 
   Future<void> addMeal({required String name, required int kcal, String type = 'Déjeuner', int protein = 0, int carbs = 0}) =>
       _update((d) => d.copyWith(meals: [

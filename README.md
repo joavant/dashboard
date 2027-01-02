@@ -199,15 +199,18 @@ lib/
 ├── main.dart                     # ProviderScope + SqliteDashboardStore + GoRouter (ShellRoute)
 ├── core/
 │   ├── api/coingecko_client.dart # cours publics (lecture seule)
-│   ├── state/                    # DashboardData (snapshot immuable), DashboardController, Formatters
-│   ├── storage/database.dart     # SQLite v3 + SqliteDashboardStore (InMemoryDashboardStore en test)
+│   ├── capture/quick_capture.dart # analyse en langage naturel (capture rapide)
+│   ├── scheduling/scheduler.dart # moteur de planification flexible (pur Dart)
+│   ├── state/                    # DashboardData (snapshot immuable), DashboardController,
+│   │                             #   item.dart (modèle unifié), unified_items.dart (projection)
+│   ├── storage/database.dart     # SQLite v4 + SqliteDashboardStore (InMemoryDashboardStore en test)
 │   ├── theme/app_theme.dart      # GlassTokens + AppTheme.dark()
 │   └── widgets/                  # glass.dart, ambient_background.dart, app_shell.dart, state_view.dart
 └── features/
     ├── onboarding/screens/       # assistant de première utilisation (6 pages)
-    └── {overview,tasks,calories,crypto,pronote,finance}/
+    └── {today,tasks,calories,crypto,pronote,finance}/
         ├── data/                 # clients Pronote, contrôleur crypto live
-        ├── screens/              # 6 modules + feuille de connexion Pronote
+        ├── screens/              # vue « Aujourd'hui » + 5 modules + feuille de connexion Pronote
         └── models/               # modèles de domaine
 ```
 
@@ -235,14 +238,72 @@ lib/
 - Les identifiants Pronote sont chiffrés dans le keystore Android ; rien n'est stocké
   dans le dépôt.
 
-- **Un seul état partagé** (`DashboardController` → `DashboardData`) : la vue d'ensemble et les
-  5 modules lisent les mêmes sélecteurs (KPI, totaux, planning, devoirs).
+- **Un seul état partagé** (`DashboardController` → `DashboardData`) : la vue « Aujourd'hui »
+  et les 5 modules lisent les mêmes sélecteurs (KPI, totaux, planning, devoirs).
 - **Coque commune** `AppShell` : header homogène, rail (≥ 840 dp) ou dock tactile (< 840 dp),
   palette de commandes, transitions douces entre les modules.
 - **Verre liquide** : `GlassCard` (flou 24 px, bordure 1 px 9 %, reflet 14 %), `GlassButton`,
   `GlassChip`, `GlassSegmented`, `GlassCheckbox` 48 dp, `GlassMeter`, `GlassBadge`, `KpiCard`.
 - `AmbientBackground` reproduit le champ de lueurs de la démo (`CustomPaint`, respecte
   `MediaQuery.disableAnimations`).
+
+### Vue « Aujourd'hui » : le tout-en-un
+
+La première destination n'est plus une juxtaposition de modules : c'est une **vue
+d'exécution**. Tout ce que l'utilisateur doit faire (tâches, devoirs Pronote, captures
+rapides) est **réifié dans un modèle unique** (`Item`), planifié dans la journée, puis
+regroupé par **contexte d'exécution** (Bureau, École, Courses…).
+
+| Fichier | Rôle |
+|---|---|
+| `lib/core/state/item.dart` | modèle unifié immuable : nature, domaine, priorité, statut, échéance, durée, énergie, contexte, heure préférée, provenance (`source` / `sourceId`) |
+| `lib/core/state/unified_items.dart` | **projection** des modules vers `Item` : les tâches et les devoirs Pronote restent la source de vérité de leur module, aucune donnée n'est dupliquée |
+| `lib/core/scheduling/scheduler.dart` | moteur de planification flexible (pur Dart, testable seul) |
+| `lib/core/capture/quick_capture.dart` | analyse en langage naturel d'une phrase |
+| `lib/features/today/screens/today_screen.dart` | la vue : prochaine action, conflits à arbitrer, blocs par contexte, reportés, KPI modules |
+
+**Modèle unifié.** Chaque élément porte une priorité (`Critique` > `Élevé` > `Moyen` >
+`Faible`), une durée, une énergie, un contexte et une provenance. Cocher une case dans la
+vue « Aujourd'hui » met à jour **le module d'origine** (tâche ou devoir), pas une copie.
+
+**Planification flexible.** Rien n'est verrouillé à une heure stricte :
+
+1. les éléments ayant une **heure préférée** réservent leur créneau (les cours de l'emploi
+   du temps, eux, sont des blocs immuables) ;
+2. les autres sont placés dans le premier créneau libre de la **plage horaire de travail**
+   (8 h – 20 h par défaut, réglable depuis la vue) ;
+3. s'il n'y a pas de place, un élément **plus prioritaire** peut **déloger** un élément de
+   priorité inférieure : priorité la plus faible d'abord, puis celui qui a le plus de
+   marge de report, puis le plus récemment créé ;
+4. avant tout report, l'élément déplacé est **réorganisé dans un autre créneau de la même
+   journée** ;
+5. s'il n'y a vraiment pas de place, l'élément est **reporté** au jour suivant, en
+   **conservant sa priorité** : il est réintégré dès qu'une place se libère, sans doubler
+   un travail plus prioritaire ;
+6. deux éléments de **même priorité** ne peuvent pas se déplacer l'un l'autre sans
+   accord : le conflit est affiché dans la vue « Aujourd'hui » et l'utilisateur tranche.
+
+Un élément n'est jamais planifié **après** son échéance ; un élément en retard reste
+visible dans la journée.
+
+**Capture rapide.** La palette de commandes (ou le champ de capture de la vue) lit une
+phrase et en déduit l'élément à créer :
+
+| Saisie | Compréhension |
+|---|---|
+| `Appeler le plombier demain 10h !!` | échéance demain, heure préférée 10 h, priorité Élevée |
+| `Réviser les matrices 45min` | durée 45 min |
+| `Spréparer le batch cooking 2h` | durée 2 h (heure trop basse pour une horloge) |
+| `Réviser les matrices 10h` / `10:30` | heure d'horloge |
+| `#bureau` / `@courses` | contexte d'exécution |
+| `urgent`, `important`, `!!`, `!!!` | priorité |
+
+Le mot reconnu est **retiré** de la saisie ; les mots qui qualifient l'action (« facture »,
+« réunion ») sont détectés **sans** être volés au titre.
+
+**Persistance.** Le schéma SQLite passe en **version 4** : ajout de la table `items`
+(éléments capturés) et des réglages `planStartMin`, `planEndMin`, `approvedPreemptions`.
+La migration est **non destructive** : elle crée la nouvelle table et n'écrit rien d'existant.
 
 ### Connexion Pronote (Flutter)
 
@@ -267,7 +328,7 @@ lib/
 | Workflow | Rôle |
 |---|---|
 | `.github/workflows/pages.yml` | job `verify-demo` (978 contrôles jsdom + 71 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
-| `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release signé, publication de la release roulante `apk-latest` |
+| `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test` (planificateur, capture rapide, projection unifiée, widgets), APK release signé, publication de la release roulante `apk-latest` |
 | `.github/workflows/bootstrap-signing-key.yml` | génération de la clé de signature de publication (déposée dans les secrets du dépôt) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.

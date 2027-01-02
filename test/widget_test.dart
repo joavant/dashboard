@@ -9,7 +9,7 @@ import 'package:dashboard/core/widgets/glass.dart';
 import 'package:dashboard/features/calories/screens/calories_screen.dart';
 import 'package:dashboard/features/crypto/screens/crypto_screen.dart';
 import 'package:dashboard/features/finance/screens/finance_screen.dart';
-import 'package:dashboard/features/overview/screens/overview_screen.dart';
+import 'package:dashboard/features/today/screens/today_screen.dart';
 import 'package:dashboard/features/pronote/screens/pronote_screen.dart';
 import 'package:dashboard/features/tasks/screens/tasks_screen.dart';
 import 'package:dashboard/main.dart';
@@ -21,7 +21,8 @@ GoRouter buildTestRouter({String initialLocation = '/'}) => GoRouter(
         ShellRoute(
           builder: (context, state, child) => AppShell(location: state.uri.path, child: child),
           routes: [
-            GoRoute(path: '/', builder: (_, _) => const OverviewScreen()),
+            GoRoute(path: '/', builder: (_, _) => const TodayScreen()),
+            GoRoute(path: '/today', builder: (_, _) => const TodayScreen()),
             GoRoute(path: '/tasks', builder: (_, _) => const TasksScreen()),
             GoRoute(path: '/calories', builder: (_, _) => const CaloriesScreen()),
             GoRoute(path: '/crypto', builder: (_, _) => const CryptoScreen()),
@@ -65,20 +66,36 @@ void main() {
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
   }
 
-  testWidgets('Vue d\'ensemble : KPI partagés et dock à 6 destinations', (tester) async {
+  testWidgets('Aujourd\'hui : prochaine action, contexte et dock à 6 destinations', (tester) async {
     usePhoneViewport(tester);
     await tester.pumpWidget(buildTestApp());
     await settle(tester);
 
-    expect(find.text('Calories restantes'), findsOneWidget);
-    expect(find.text('Portefeuille Crypto'), findsOneWidget);
-    expect(find.text('Solde des comptes'), findsOneWidget);
-    expect(find.text('Tâches du jour'), findsOneWidget);
+    // La vue d'exécution affiche la prochaine action et regroupe les éléments
+    // par contexte d'exécution.
+    expect(find.text('Prochaine action'), findsOneWidget);
+    expect(find.text('École'), findsWidgets);
 
     // Le dock tactile expose les 6 modules avec leur libellé complet.
-    for (final label in ['Accueil', 'Tâches', 'Calories', 'Crypto', 'Pronote', 'Finances']) {
-      expect(find.text(label), findsOneWidget, reason: 'Destination $label absente du dock');
+    for (final label in ['Aujourd’hui', 'Tâches', 'Calories', 'Crypto', 'Pronote', 'Finances']) {
+      expect(find.text(label), findsWidgets, reason: 'Destination $label absente du dock');
     }
+    await teardownApp(tester);
+  });
+
+  testWidgets('Aujourd\'hui : la capture rapide alimente le plan du jour', (tester) async {
+    usePhoneViewport(tester);
+    await tester.pumpWidget(buildTestApp());
+    await settle(tester);
+
+    // Le champ de capture est le premier champ de la vue « Aujourd'hui ».
+    await tester.enterText(find.byType(TextField).first, 'Appeler le plombier demain 10h !!');
+    await settle(tester);
+    await tester.tap(find.text('Ajouter'));
+    await settle(tester);
+
+    // L'élément capturé est ajouté au plan unifié.
+    expect(find.text('Capturé : Appeler le plombier'), findsOneWidget);
     await teardownApp(tester);
   });
 
@@ -197,10 +214,11 @@ void main() {
     await tester.tap(find.byKey(const Key('header-search')));
     await settle(tester);
 
-    expect(find.text('Rechercher ou exécuter…'), findsOneWidget);
+    expect(find.text('Rechercher, capturer ou exécuter…'), findsOneWidget);
     expect(find.text("Boire un verre d'eau (250 ml)"), findsOneWidget);
 
-    await tester.enterText(find.byType(TextField).first, 'calories');
+    // La palette est ouverte par-dessus la vue : son champ est le dernier.
+    await tester.enterText(find.byType(TextField).last, 'calories');
     await settle(tester);
     expect(find.text('Calories'), findsWidgets);
     await teardownApp(tester);
