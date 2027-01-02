@@ -3,12 +3,16 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../capture/quick_capture.dart';
 import '../state/dashboard_state.dart';
+import '../state/item.dart';
 import '../theme/app_theme.dart';
 import 'ambient_background.dart';
 import 'glass.dart';
 
-const _destinations = ['overview', 'tasks', 'calories', 'crypto', 'pronote', 'finance'];
+/// Destinations de l'application : la vue d'exécution « Aujourd'hui » d'abord,
+/// puis les modules qui portent les données.
+const _destinations = ['today', 'tasks', 'calories', 'crypto', 'pronote', 'finance'];
 
 /// Coque commune aux 6 vues : header homogène, navigation tactile, transitions douces.
 class AppShell extends StatelessWidget {
@@ -19,9 +23,9 @@ class AppShell extends StatelessWidget {
 
   String get _current {
     final segments = location.split('/').where((s) => s.isNotEmpty);
-    if (segments.isEmpty) return 'overview';
+    if (segments.isEmpty) return 'today';
     final seg = segments.first;
-    return _destinations.contains(seg) ? seg : 'overview';
+    return _destinations.contains(seg) ? seg : 'today';
   }
 
   @override
@@ -196,7 +200,7 @@ class _Dock extends StatelessWidget {
                       child: Material(
                         color: Colors.transparent,
                         child: InkWell(
-                          onTap: () => context.go(view == 'overview' ? '/' : '/$view'),
+                          onTap: () => context.go(view == 'today' ? '/' : '/$view'),
                           borderRadius: BorderRadius.circular(GlassTokens.radiusMd),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 2),
@@ -259,7 +263,7 @@ class _Rail extends StatelessWidget {
                   color: Colors.transparent,
                   borderRadius: BorderRadius.circular(GlassTokens.radiusMd),
                   child: InkWell(
-                    onTap: () => context.go(view == 'overview' ? '/' : '/$view'),
+                    onTap: () => context.go(view == 'today' ? '/' : '/$view'),
                     borderRadius: BorderRadius.circular(GlassTokens.radiusMd),
                     child: Container(
                       decoration: BoxDecoration(
@@ -281,7 +285,12 @@ class _Rail extends StatelessWidget {
   }
 }
 
-/// Palette de commandes mobile (équivalent de ⌘K sur la démo).
+/// Palette de commandes : capture rapide et navigation.
+///
+/// L'utilisateur écrit une phrase (« Appeler le plombier demain 10h !! ») :
+/// l'application en déduit un élément unifié et l'ajoute au plan du jour.
+/// Si la saisie correspond à un module ou à une action, la palette propose
+/// aussi la navigation.
 void _openCommandSheet(BuildContext context) {
   // Le routeur et le contexte hôte sont capturés avant l'ouverture de la feuille :
   // les actions peuvent ainsi être déclenchées après la fermeture du modale.
@@ -289,7 +298,7 @@ void _openCommandSheet(BuildContext context) {
   final host = context;
   showGlassSheet(
     context,
-    title: 'Rechercher ou exécuter…',
+    title: 'Rechercher, capturer ou exécuter…',
     child: Consumer(
       builder: (context, ref, _) {
         final notifier = ref.read(dashboardProvider.notifier);
@@ -297,7 +306,7 @@ void _openCommandSheet(BuildContext context) {
         var query = '';
         return StatefulBuilder(
           builder: (ctx, setState) {
-            void go(String view) => router.go(view == 'overview' ? '/' : '/$view');
+            void go(String view) => router.go(view == 'today' ? '/' : '/$view');
             final actions = <_Command>[
               for (final v in _destinations) _Command(ModuleIcon.label(v), ModuleIcon.data(v), () => go(v)),
               _Command('Nouvelle tâche', Icons.add_task_outlined, () => go('tasks')),
@@ -315,19 +324,47 @@ void _openCommandSheet(BuildContext context) {
               ...actions.where((a) => a.label.toLowerCase().contains(needle)),
               ...taskMatches,
             ].take(10).toList();
+
+            // Capture rapide : la saisie est analysée en langage naturel.
+            // Si elle correspond à un module ou à une action, c'est une
+            // recherche — pas une capture.
+            final isNavigation = actions.any((a) => a.label.toLowerCase() == needle);
+            final parsed = needle.isEmpty || isNavigation ? null : parseCapture(query);
+
+            Future<void> capture() async {
+              final item = await notifier.captureQuick(query);
+              Navigator.pop(ctx);
+              showToast(host, 'Capturé : ${item.title}');
+            }
+
             return Column(
               mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 TextField(
                   autofocus: true,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) {
+                    if (parsed != null) {
+                      capture();
+                    } else if (results.isNotEmpty) {
+                      Navigator.pop(ctx);
+                      results.first.action();
+                    }
+                  },
                   onChanged: (v) {
                     query = v;
                     setState(() {});
                   },
                   decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded, size: 18), hintText: 'Une vue, une action, une tâche…'),
                 ),
+                if (parsed != null) ...[
+                  const SizedBox(height: 12),
+                  _CapturePreview(parsed: parsed, onCapture: capture),
+                ],
                 const SizedBox(height: 12),
-                if (results.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Aucun résultat', style: TextStyle(color: GlassTokens.text3))),
+                if (results.isEmpty && parsed == null)
+                  const Padding(padding: EdgeInsets.all(16), child: Text('Aucun résultat', style: TextStyle(color: GlassTokens.text3))),
                 for (final c in results)
                   // `Material` transparent : le ListTile peint son fond et ses
                   // effets d'encre sur le Material le plus proche (sinon ils
@@ -351,6 +388,68 @@ void _openCommandSheet(BuildContext context) {
       },
     ),
   );
+}
+
+/// Aperçu de ce que la capture rapide a compris.
+class _CapturePreview extends StatelessWidget {
+  const _CapturePreview({required this.parsed, required this.onCapture});
+
+  final ParsedCapture parsed;
+  final Future<void> Function() onCapture;
+
+  @override
+  Widget build(BuildContext context) {
+    final due = parsed.due;
+    final dueLabel = due == null
+        ? 'Sans échéance'
+        : 'Pour le ${due.day.toString().padLeft(2, '0')}/${due.month.toString().padLeft(2, '0')}';
+    return GlassCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.bolt_rounded, size: 16, color: GlassTokens.accent),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Ajouter « ${parsed.title} »',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              GlassBadge(label: itemPriorityLabel(parsed.priority)),
+              GlassBadge(label: dueLabel),
+              if (parsed.preferredStartMin != null)
+                GlassBadge(label: _minutesLabel(parsed.preferredStartMin!), color: GlassTokens.text2),
+              GlassBadge(label: '${parsed.durationMin} min', color: GlassTokens.text2),
+              if (parsed.context.isNotEmpty) GlassBadge(label: parsed.context, color: GlassTokens.text2),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: GlassButton(label: 'Ajouter au plan', icon: Icons.add_rounded, compact: true, primary: true, onPressed: () => onCapture()),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static String _minutesLabel(int minutes) {
+    final h = minutes ~/ 60;
+    final m = minutes % 60;
+    return m == 0 ? '$h h' : '${h}h$m';
+  }
 }
 
 class _Command {

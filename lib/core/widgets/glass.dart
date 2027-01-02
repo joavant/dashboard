@@ -6,6 +6,7 @@ import '../theme/app_theme.dart';
 /// Icônes vectorielles distinctives par module (cohérentes avec la démo web).
 abstract final class ModuleIcon {
   static IconData data(String view) => switch (view) {
+        'today' => Icons.today_outlined,
         'overview' => Icons.dashboard_outlined,
         'tasks' => Icons.checklist_outlined,
         'calories' => Icons.local_fire_department_outlined,
@@ -16,6 +17,7 @@ abstract final class ModuleIcon {
       };
 
   static Color accent(String view) => switch (view) {
+        'today' => GlassTokens.accent,
         'overview' => GlassTokens.overview,
         'tasks' => GlassTokens.tasks,
         'calories' => GlassTokens.calories,
@@ -26,6 +28,7 @@ abstract final class ModuleIcon {
       };
 
   static String label(String view) => switch (view) {
+        'today' => 'Aujourd’hui',
         'overview' => 'Accueil',
         'tasks' => 'Tâches',
         'calories' => 'Calories',

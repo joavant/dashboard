@@ -4,13 +4,15 @@ import 'package:sqflite/sqflite.dart';
 
 import '../state/dashboard_state.dart';
 import '../state/models.dart';
+import '../state/item.dart';
+import '../scheduling/scheduler.dart';
 import '../../features/tasks/models/task.dart';
 import '../../features/calories/models/meal.dart';
 import '../../features/finance/models/bank_account.dart';
 import '../../features/pronote/models/pronote_homework.dart';
 
-/// Base SQLite unique du dashboard (version 3 : 5 modules + préférences +
-/// assistant de première utilisation).
+/// Base SQLite unique du dashboard (version 4 : 5 modules + préférences +
+/// assistant de première utilisation + éléments unifiés).
 class AppDatabase {
   AppDatabase._privateConstructor();
   static final AppDatabase instance = AppDatabase._privateConstructor();
@@ -26,7 +28,7 @@ class AppDatabase {
     final dir = await getApplicationDocumentsDirectory();
     return openDatabase(
       join(dir.path, 'dashboard.db'),
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await _createSchema(db);
         await _seedDefaults(db);
@@ -34,6 +36,10 @@ class AppDatabase {
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createSchema(db);
         if (oldVersion < 3) await _clearDemoData(db);
+        // Version 4 : ajout de la table `items` (éléments unifiés).
+        // La migration est **non destructive** : elle ne touche qu'aux
+        // nouvelles tables, aucune donnée existante n'est modifiée ni effacée.
+        if (oldVersion < 4) await _createItemsTable(db);
       },
     );
   }
@@ -81,6 +87,25 @@ class AppDatabase {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS settings(
         key TEXT PRIMARY KEY, value TEXT NOT NULL
+      )''');
+    await _createItemsTable(db);
+  }
+
+  /// Table des éléments unifiés.
+  ///
+  /// Elle ne stocke que ce qui n'existe dans aucun module (les captures
+  /// rapides) : les tâches et les devoirs Pronote restent la source de vérité
+  /// de leur module et sont seulement *projetés* vers ce modèle. La migration
+  /// est additive : aucune donnée existante n'est touchée.
+  Future<void> _createItemsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS items(
+        id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT DEFAULT 'task',
+        domain TEXT DEFAULT 'work', priority TEXT DEFAULT 'medium',
+        status TEXT DEFAULT 'todo', due TEXT, duration_min INTEGER DEFAULT 30,
+        energy INTEGER DEFAULT 2, context TEXT DEFAULT '', notes TEXT DEFAULT '',
+        preferred_start_min INTEGER, created_at TEXT, defer_count INTEGER DEFAULT 0,
+        source TEXT DEFAULT '', source_id TEXT
       )''');
   }
 
@@ -218,6 +243,7 @@ class SqliteDashboardStore implements DashboardStore {
     final goalRows = await db.query('savings_goals', orderBy: 'id ASC');
     final cryptoRows = await db.query('crypto_positions');
     final hwRows = await db.query('pronote_homework');
+    final itemRows = await db.query('items', orderBy: 'created_at DESC');
 
     return DashboardData(
       tasks: taskRows.map(Task.fromMap).toList(),
@@ -263,6 +289,13 @@ class SqliteDashboardStore implements DashboardStore {
       grades: const <PronoteGrade>[],
       tasksViewMode: settings['tasksViewMode'] ?? 'list',
       displayName: settings['displayName'] ?? '',
+      // Éléments unifiés stockés (captures rapides).
+      items: itemRows.map(Item.fromMap).toList(),
+      // Plage horaire de travail du planificateur.
+      planStartMin: int.tryParse(settings['planStartMin'] ?? '') ?? kDefaultPlanStartMin,
+      planEndMin: int.tryParse(settings['planEndMin'] ?? '') ?? kDefaultPlanEndMin,
+      // Conflits de priorité équivalente validés par l'utilisateur.
+      approvedPreemptions: _decodePreemptions(settings['approvedPreemptions']),
     );
   }
 
@@ -291,8 +324,12 @@ class SqliteDashboardStore implements DashboardStore {
       await tx.delete('savings_goals');
       await tx.delete('crypto_positions');
       await tx.delete('pronote_homework');
+      await tx.delete('items');
       for (var i = 0; i < d.tasks.length; i++) {
-        await tx.insert('tasks', {...d.tasks[i].toMap(), 'sort_order': d.tasks.length - i, 'created_at': DateTime.now().toIso8601String()});
+        // L'ordre de création est conservé : il départage les tâches de
+        // priorité égale lors d'un conflit de créneau.
+        final createdAt = d.tasks[i].createdAt?.toIso8601String() ?? DateTime.now().toIso8601String();
+        await tx.insert('tasks', {...d.tasks[i].toMap(), 'sort_order': d.tasks.length - i, 'created_at': createdAt});
       }
       for (final m in d.meals) {
         await tx.insert('meals', m.toMap());
@@ -316,12 +353,31 @@ class SqliteDashboardStore implements DashboardStore {
       for (final h in d.homework) {
         await tx.insert('pronote_homework', {'id': h.id, 'subject': h.subject, 'title': h.title, 'due_date': h.dueDate, 'done': h.done ? 1 : 0});
       }
+      for (final i in d.items) {
+        await tx.insert('items', i.toMap());
+      }
       await tx.insert('settings', {'key': 'calorieTarget', 'value': '${d.calorieTarget}'}, conflictAlgorithm: ConflictAlgorithm.replace);
       await tx.insert('settings', {'key': 'waterGlasses', 'value': '${d.waterGlasses}'}, conflictAlgorithm: ConflictAlgorithm.replace);
       await tx.insert('settings', {'key': 'waterGoal', 'value': '${d.waterGoal}'}, conflictAlgorithm: ConflictAlgorithm.replace);
       await tx.insert('settings', {'key': 'cryptoPeriod', 'value': d.cryptoPeriod}, conflictAlgorithm: ConflictAlgorithm.replace);
       await tx.insert('settings', {'key': 'tasksViewMode', 'value': d.tasksViewMode}, conflictAlgorithm: ConflictAlgorithm.replace);
       await tx.insert('settings', {'key': 'displayName', 'value': d.displayName}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.insert('settings', {'key': 'planStartMin', 'value': '${d.planStartMin}'}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.insert('settings', {'key': 'planEndMin', 'value': '${d.planEndMin}'}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.insert('settings', {'key': 'approvedPreemptions', 'value': _encodePreemptions(d.approvedPreemptions)}, conflictAlgorithm: ConflictAlgorithm.replace);
     });
   }
+}
+
+/// Encode les conflits validés (liste de clés séparées par des virgules).
+String _encodePreemptions(Set<String> keys) => (keys.toList()..sort()).join(',');
+
+/// Décode les conflits validés.
+Set<String> _decodePreemptions(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return <String>{};
+  return raw
+      .split(',')
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toSet();
 }

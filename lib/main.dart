@@ -6,7 +6,7 @@ import 'core/storage/database.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/app_shell.dart';
 import 'features/onboarding/screens/onboarding_screen.dart';
-import 'features/overview/screens/overview_screen.dart';
+import 'features/today/screens/today_screen.dart';
 import 'features/tasks/screens/tasks_screen.dart';
 import 'features/calories/screens/calories_screen.dart';
 import 'features/crypto/screens/crypto_screen.dart';
@@ -49,7 +49,7 @@ class DashboardApp extends ConsumerWidget {
 }
 
 /// Routeur de l'application : la coque Liquid Glass (header + dock) reste
-/// persistante pendant les transitions entre la vue d'ensemble et les
+/// persistante pendant les transitions entre la vue « Aujourd'hui » et les
 /// 5 modules.
 ///
 /// Tant que l'assistant de première utilisation n'est pas terminé, toutes les
@@ -74,7 +74,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       ShellRoute(
         builder: (context, state, child) => AppShell(location: state.uri.path, child: child),
         routes: [
-          GoRoute(path: '/', builder: (_, _) => const OverviewScreen()),
+          GoRoute(path: '/', builder: (_, _) => const TodayScreen()),
+          GoRoute(path: '/today', builder: (_, _) => const TodayScreen()),
           GoRoute(path: '/tasks', builder: (_, _) => const TasksScreen()),
           GoRoute(path: '/calories', builder: (_, _) => const CaloriesScreen()),
           GoRoute(path: '/crypto', builder: (_, _) => const CryptoScreen()),

@@ -6,7 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:dashboard/core/state/dashboard_state.dart';
 import 'package:dashboard/core/widgets/app_shell.dart';
 import 'package:dashboard/features/onboarding/screens/onboarding_screen.dart';
-import 'package:dashboard/features/overview/screens/overview_screen.dart';
+import 'package:dashboard/features/today/screens/today_screen.dart';
 import 'package:dashboard/main.dart';
 
 /// Routeur de test : l'assistant de première utilisation puis l'accueil.
@@ -20,7 +20,7 @@ GoRouter buildOnboardingRouter() => GoRouter(
         ShellRoute(
           builder: (context, state, child) => AppShell(location: state.uri.path, child: child),
           routes: [
-            GoRoute(path: '/', builder: (_, _) => const OverviewScreen()),
+            GoRoute(path: '/', builder: (_, _) => const TodayScreen()),
           ],
         ),
       ],
@@ -124,10 +124,10 @@ void main() {
     expect(data.accounts.first.name, 'Compte courant');
     expect(data.accounts.first.balance, 1200);
 
-    // Validation : l'assistant se ferme et le tableau de bord s'affiche.
+    // Validation : l'assistant se ferme et la vue d'exécution s'affiche.
     await tester.tap(find.text('Terminer'));
     await settle(tester);
-    expect(find.text('Calories restantes'), findsOneWidget);
+    expect(find.text('Prochaine action'), findsOneWidget);
     expect(await store.isFirstRun(), isFalse);
     await teardownApp(tester);
   });
@@ -141,14 +141,14 @@ void main() {
     await tester.tap(find.text('Configurer plus tard'));
     await settle(tester);
 
-    expect(find.text('Calories restantes'), findsOneWidget);
+    expect(find.text('Prochaine action'), findsOneWidget);
     // Le tableau de bord vide invite à rouvrir l'assistant.
     expect(find.text('Configuration initiale'), findsOneWidget);
     expect(await store.isFirstRun(), isFalse);
     await teardownApp(tester);
   });
 
-  testWidgets('Vue d\'ensemble : l\'accueil salue l\'utilisateur par son prénom', (tester) async {
+  testWidgets('Accueil : l\'application salue l\'utilisateur par son prénom', (tester) async {
     usePhoneViewport(tester);
     final store = InMemoryDashboardStore(
       initial: emptyDashboardData().copyWith(displayName: 'Camille'),
