@@ -268,17 +268,22 @@ appliquées :
 
 - La clé privée **n'est jamais versionnée** : `.gitignore` exclut `android/key.properties`,
   `android/release-keystore.p12`, `*.jks`, `*.keystore`, `*.p12`.
-- Mise en place (une seule fois, en local — le jeton du workflow GitHub Actions n'a pas
-  la permission d'écrire dans l'API des secrets du dépôt) :
+- Mise en place : la clé est produite par le workflow **Bootstrap signing key** (onglet
+  *Actions* → *Run workflow*), qui la dépose en artefact `release-signing-key`. Chaque
+  build renouvelle cet artefact : la clé ne disparaît jamais. Pour en faire une **copie
+  durable** dans les secrets du dépôt (le jeton du workflow n'a pas la permission
+  d'écrire dans l'API des secrets, l'installation se fait donc en local avec un compte
+  administrateur) :
 
   ```bash
-  tools/generate-keystore.sh   # crée la clé (openssl) + android/key.properties
-  tools/install-secrets.sh     # dépose la clé dans les secrets du dépôt (gh)
+  # 1. télécharger l'artefact « release-signing-key » du dernier run (onglet Actions)
+  #    puis le décompresser dans un dossier, par exemple ./cle
+  tools/install-secrets.sh ./cle joavant/dashboard
   ```
 
-  Le workflow **Bootstrap signing key** (onglet *Actions* → *Run workflow*) fait la même
-  chose depuis la CI et dépose la clé en artefact `release-signing-key` si l'écriture
-  des secrets est refusée.
+  ⚠ **Ne jamais régénérer la clé** si un APK signé a déjà été publié : le certificat
+  changerait et les installations existantes ne pourraient plus être mises à jour.
+  `tools/generate-keystore.sh` n'est donc à utiliser que pour un projet neuf.
 - L'empreinte SHA-256 du certificat est affichée par la CI à chaque build et publiée dans
   les notes de la release : elle doit rester **identique** d'une version à l'autre.
 - Pour une build locale signée : la clé locale doit être identique à celle des secrets,

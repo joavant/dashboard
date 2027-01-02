@@ -70,7 +70,10 @@ jobs:
       # à installer avec tools/install-secrets.sh), soit de l'artefact produit
       # par le workflow « Bootstrap signing key » (le jeton du workflow ne peut
       # pas écrire dans l'API des secrets).
-      - name: Find the signing key run
+      # La clé est cherchée dans le run de bootstrap le plus récent, puis dans
+      # le run de build le plus récent (qui renouvelle l'artefact : la clé
+      # reste ainsi disponible en permanence).
+      - name: Find the signing key runs
         id: key_run
         continue-on-error: true
         shell: bash
@@ -78,19 +81,35 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          RUN_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/bootstrap-signing-key.yml/runs?status=success&per_page=1" \
-            --jq '.workflow_runs[0].id // empty')
-          echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
-          echo "Run de référence : ${RUN_ID:-<aucun>}"
+          for wf in bootstrap-signing-key.yml build-apk.yml; do
+            RUN_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs?status=success&per_page=1" \
+              --jq '.workflow_runs[0].id // empty')
+            case "$wf" in
+              bootstrap-signing-key.yml) NAME=bootstrap_run ;;
+              *) NAME=build_run ;;
+            esac
+            echo "$NAME=$RUN_ID" >> "$GITHUB_OUTPUT"
+            echo "$wf -> ${RUN_ID:-<aucun>}"
+          done
 
-      - name: Download the signing key (artifact)
-        id: key_artifact
+      - name: Download the signing key (bootstrap artifact)
+        id: key_artifact_bootstrap
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: release-signing-key
-          path: signing
-          run-id: ${{ steps.key_run.outputs.run_id }}
+          path: signing-bootstrap
+          run-id: ${{ steps.key_run.outputs.bootstrap_run }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download the signing key (build artifact)
+        id: key_artifact_build
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: release-signing-key
+          path: signing-build
+          run-id: ${{ steps.key_run.outputs.build_run }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Restore the release signing key
@@ -115,13 +134,16 @@ jobs:
             echo "Clé de signature restaurée depuis les secrets (alias : $KEY_ALIAS)."
             exit 0
           fi
-          # Repli : clé produite par le workflow « Bootstrap signing key ».
-          if [ -f signing/android/key.properties ] && [ -f signing/release-keystore.p12 ]; then
-            cp signing/release-keystore.p12 android/release-keystore.p12
-            cp signing/android/key.properties android/key.properties
-            echo "Clé de signature restaurée depuis l'artefact du run de bootstrap."
-            exit 0
-          fi
+          # Repli : clé produite par le workflow « Bootstrap signing key »
+          # (renouvelée par chaque build, pour ne jamais expirer).
+          for dir in signing-bootstrap signing-build; do
+            if [ -f "$dir/android/key.properties" ] && [ -f "$dir/release-keystore.p12" ]; then
+              cp "$dir/release-keystore.p12" android/release-keystore.p12
+              cp "$dir/android/key.properties" android/key.properties
+              echo "Clé de signature restaurée depuis l'artefact ($dir)."
+              exit 0
+            fi
+          done
           echo "::warning::Aucune clé de signature disponible (ni secrets, ni artefact) : l'APK sera signé avec la clé de debug (certificat variable à chaque build)."
 
       - name: Build APK (release, signé avec la clé de publication)
@@ -201,6 +223,19 @@ jobs:
           retention-days: 30
           if-no-files-found: ignore
 
+      # Renouvellement de l'artefact contenant la clé : sa conservation (90
+      # jours) repart de zéro à chaque build, la clé reste donc disponible.
+      - name: Refresh the signing key artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-signing-key
+          path: |
+            android/release-keystore.p12
+            android/key.properties
+          retention-days: 90
+          if-no-files-found: ignore
+
       - name: Gate
         if: always()
         run: |
@@ -243,7 +278,8 @@ jobs:
           # l'autre, sinon le téléphone refuse la mise à jour.
           # `download-artifact@v4` extrait le contenu directement dans `path`
           # : les deux emplacements possibles sont lus.
-          FINGERPRINT=$(cat signature/signature.txt signature/apk-signature/signature.txt 2>/dev/null | grep -i 'SHA-256' | head -1 | sed 's/^[[:space:]]*//' || true)
+          FINGERPRINT=$(cat signature/signature.txt signature/apk-signature/signature.txt 2>/dev/null \
+            | grep -iE 'certificate (DN|SHA-256)' | sed 's/^[[:space:]]*//' | head -4 || true)
           if [ -z "$FINGERPRINT" ]; then
             FINGERPRINT='(empreinte non disponible)'
           fi
@@ -252,7 +288,10 @@ jobs:
           L'artefact est remplacé à chaque build de \`main\`.
 
           **Certificat de signature** (doit rester identique d'une version à l'autre) :
-          \`$FINGERPRINT\`"
+
+          \`\`\`
+          $FINGERPRINT
+          \`\`\`"
           if gh release view apk-latest >/dev/null 2>&1; then
             gh release upload apk-latest app-release.apk --clobber
             gh release edit apk-latest --notes "$NOTES"

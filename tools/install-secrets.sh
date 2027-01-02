@@ -1,26 +1,50 @@
 #!/usr/bin/env bash
 # Installe la clé de signature de publication dans les secrets du dépôt.
 #
-# Prérequis : `gh` authentifié avec un compte administrateur du dépôt
-# (le jeton du workflow GitHub Actions n'a pas, lui, la permission d'écrire
-# dans l'API des secrets : c'est pourquoi cette étape est faite en local).
+# Prérequis : `gh` authentifié avec un compte administrateur du dépôt.
+# Le jeton du workflow GitHub Actions n'a pas, lui, la permission d'écrire
+# dans l'API des secrets : l'installation se fait donc en local.
 #
 # Usage :
-#   tools/generate-keystore.sh        # si la clé n'existe pas encore
-#   tools/install-secrets.sh [repo]   # ex. joavant/dashboard
+#   tools/install-secrets.sh [dossier-de-la-clé] [dépôt]
+#
+# Le dossier de la clé contient :
+#   - release-keystore.p12 (ou android/release-keystore.p12)
+#   - key.properties       (ou android/key.properties)
+#
+# Source recommandée : l'artefact `release-signing-key` du dernier run du
+# workflow « Bootstrap signing key » (ou du dernier build), téléchargé depuis
+# l'onglet Actions du dépôt.
+#
+# ⚠ Ne JAMAIS régénérer la clé si un APK signé a déjà été publié : le
+# certificat changerait et les installations existantes ne pourraient plus
+# être mises à jour.
 set -euo pipefail
 
-REPO="${1:-joavant/dashboard}"
-KEYSTORE="android/release-keystore.p12"
-PROPERTIES="android/key.properties"
+DIR="${1:-android}"
+REPO="${2:-joavant/dashboard}"
 
 if ! command -v gh >/dev/null 2>&1; then
   echo "Le client GitHub (gh) est requis." >&2
   exit 1
 fi
 
-if [ ! -f "$KEYSTORE" ] || [ ! -f "$PROPERTIES" ]; then
-  echo "Clé de signature absente : lancez d'abord tools/generate-keystore.sh" >&2
+find_file() {
+  for candidate in "$DIR/$1" "$DIR/android/$1" "android/$1"; do
+    if [ -f "$candidate" ]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+
+KEYSTORE="$(find_file release-keystore.p12 || true)"
+PROPERTIES="$(find_file key.properties || true)"
+
+if [ -z "$KEYSTORE" ] || [ -z "$PROPERTIES" ]; then
+  echo "Clé de signature introuvable dans « $DIR »." >&2
+  echo "Attendu : release-keystore.p12 et key.properties." >&2
   exit 1
 fi
 
@@ -53,5 +77,5 @@ echo "  ANDROID_KEYSTORE_PASSWORD"
 echo "  ANDROID_KEY_ALIAS"
 echo "  ANDROID_KEY_PASSWORD"
 echo
-echo "Le prochain build de \`main\` signera l'APK avec cette clé : le"
-echo "certificat ne changera plus d'une version à l'autre."
+echo "Copie durable : la clé ne dépend plus de la conservation des artefacts."
+echo "Le prochain build de \`main\` signera l'APK avec cette clé."
