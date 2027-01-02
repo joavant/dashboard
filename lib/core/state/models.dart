@@ -96,7 +96,8 @@ class PronoteGrade {
   final int coefficient;
 }
 
-/// Snapshot complet et immuable partagé entre la vue d'ensemble et les 5 modules.
+/// Snapshot complet et immuable partagé entre la vue « Aujourd'hui » et les
+/// 5 modules.
 class DashboardData {
   const DashboardData({
     required this.tasks,

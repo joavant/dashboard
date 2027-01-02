@@ -336,6 +336,7 @@ void _openCommandSheet(BuildContext context) {
               // pas être utilisé après un gap asynchrone.
               final messenger = ScaffoldMessenger.maybeOf(host);
               final item = await notifier.captureQuick(query);
+              if (!ctx.mounted) return;
               Navigator.pop(ctx);
               _showToast(messenger, 'Capturé : ${item.title}');
             }

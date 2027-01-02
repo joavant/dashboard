@@ -317,7 +317,7 @@ ParsedCapture parseCapture(String input, {DateTime? now}) {
 /// Motif de mot entier : les accents sont traités comme des lettres, pour que
 /// « l'événement » soit reconnu comme « événement ».
 RegExp _wordPattern(String word) => RegExp(
-      '(?<![\\p{L}\\p{N}])' + RegExp.escape(word) + '(?![\\p{L}\\p{N}])',
+      '(?<![\\p{L}\\p{N}])${RegExp.escape(word)}(?![\\p{L}\\p{N}])',
       caseSensitive: false,
       unicode: true,
     );

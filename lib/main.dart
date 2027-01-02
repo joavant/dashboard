@@ -61,7 +61,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       // Tant que l'assistant n'est pas terminé, toutes les routes mènent à
       // l'assistant. Une fois celui-ci terminé (ou si l'utilisateur l'ouvre
-      // volontairement depuis la vue d'ensemble), la navigation est libre.
+      // volontairement depuis la vue « Aujourd'hui »), la navigation est libre.
       final firstRun = ref.read(firstRunProvider);
       if (firstRun && state.matchedLocation != '/onboarding') return '/onboarding';
       return null;

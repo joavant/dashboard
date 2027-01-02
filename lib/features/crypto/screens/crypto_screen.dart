@@ -7,7 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/state_view.dart';
 
-/// Crypto & Valorisation : KPI cohérents avec la vue d'ensemble, sélecteur de
+/// Crypto & Valorisation : KPI cohérents avec la vue « Aujourd'hui », sélecteur de
 /// période fonctionnel, positions responsives et ajout d'actif.
 class CryptoScreen extends ConsumerWidget {
   const CryptoScreen({super.key});
