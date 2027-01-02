@@ -4,6 +4,7 @@ import '../../../core/state/dashboard_state.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass.dart';
 import '../../../core/widgets/state_view.dart';
+import '../models/meal.dart';
 
 /// Suivi calorique : anneau énergétique, macros, hydratation, historique 7 jours
 /// (étiquette « Auj. » complète) et journal des repas.
@@ -105,7 +106,7 @@ class CaloriesScreen extends ConsumerWidget {
                     const SizedBox(height: 18),
                     Text('Historique des 7 derniers jours (kcal)', style: Theme.of(context).textTheme.labelMedium),
                     const SizedBox(height: 8),
-                    _SevenDayChart(todayKcal: d.totalKcal),
+                    _SevenDayChart(meals: d.meals),
                   ],
                 ),
               ),
@@ -163,13 +164,49 @@ class CaloriesScreen extends ConsumerWidget {
   }
 }
 
+/// Historique calorique des 7 derniers jours.
+///
+/// Les colonnes sont calculées à partir des repas réellement enregistrés :
+/// aucun jour n'est inventé. Sans aucun repas, le module reste vide.
 class _SevenDayChart extends StatelessWidget {
-  const _SevenDayChart({required this.todayKcal});
-  final int todayKcal;
+  const _SevenDayChart({required this.meals});
+  final List<MealEntry> meals;
 
   @override
   Widget build(BuildContext context) {
-    final heights = [45.0, 52.0, 40.0, 58.0, 50.0, 55.0, (todayKcal / 35).clamp(8.0, 60.0).toDouble()];
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final totals = List<double>.filled(7, 0);
+    for (final meal in meals) {
+      final parsed = DateTime.tryParse(meal.eatenAt);
+      if (parsed == null) continue;
+      final day = DateTime(parsed.year, parsed.month, parsed.day);
+      final diff = today.difference(day).inDays;
+      if (diff < 0 || diff > 6) continue;
+      totals[6 - diff] += meal.calories;
+    }
+    final peak = totals.fold<double>(0, (a, b) => b > a ? b : a);
+    if (peak <= 0) {
+      return Container(
+        height: 92,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(GlassTokens.radiusMd),
+          border: Border.all(color: GlassTokens.border),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text(
+            'Aucun repas enregistré : l’historique des 7 derniers jours apparaîtra ici.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+        ),
+      );
+    }
+    final heights = [
+      for (final value in totals) value <= 0 ? 3.0 : (value / peak * 58).clamp(8.0, 58.0).toDouble(),
+    ];
     final labels = ['J-6', 'J-5', 'J-4', 'J-3', 'J-2', 'Hier', 'Auj.'];
     return LayoutBuilder(builder: (context, c) {
       final barW = ((c.maxWidth - 12 * 6) / 7).clamp(14.0, 32.0).toDouble();

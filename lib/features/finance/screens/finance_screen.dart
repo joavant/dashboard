@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/state/dashboard_state.dart';
 import '../../../core/state/models.dart';
 import '../../../core/theme/app_theme.dart';
@@ -26,6 +27,8 @@ class FinanceScreen extends ConsumerWidget {
         return ListView(
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 120),
           children: [
+            if (d.accounts.isEmpty)
+              const Padding(padding: EdgeInsets.only(bottom: 14), child: _NoAccountCard()),
             KpiGrid(children: [
               KpiCard(icon: ModuleIcon.data('finance'), accent: GlassTokens.finance, title: 'Solde total', value: Formatters.eur(d.balanceTotal), subtitle: '${d.accounts.length} comptes'),
               KpiCard(icon: Icons.trending_up_outlined, accent: GlassTokens.ok, title: 'Revenus (Décembre)', value: Formatters.eur(d.income), subtitle: '${d.transactions.where((t) => t.amount > 0).length} opérations créditées'),
@@ -38,7 +41,7 @@ class FinanceScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const CardHeader(title: 'Flux de trésorerie (6 mois)', subtitle: 'Revenus vs Dépenses'),
+                    const CardHeader(title: 'Flux de trésorerie', subtitle: 'Revenus vs Dépenses'),
                     _CashflowChart(data: d),
                     const SizedBox(height: 8),
                     const Wrap(spacing: 16, children: [
@@ -148,6 +151,34 @@ class FinanceScreen extends ConsumerWidget {
   }
 }
 
+/// Aucun compte saisi : le module ne peut rien afficher sans compte.
+class _NoAccountCard extends StatelessWidget {
+  const _NoAccountCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const CardHeader(
+            title: 'Aucun compte bancaire',
+            subtitle: 'Vos soldes apparaîtront ici dès que vous aurez ajouté un compte',
+            trailing: GlassBadge(label: 'À configurer', color: GlassTokens.accent),
+          ),
+          const SizedBox(height: 10),
+          GlassButton(
+            label: 'Ouvrir l’assistant',
+            icon: Icons.tune_rounded,
+            primary: true,
+            onPressed: () => context.go('/onboarding'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _LegendDot extends StatelessWidget {
   const _LegendDot({required this.color, required this.label});
   final Color color;
@@ -160,21 +191,78 @@ class _LegendDot extends StatelessWidget {
       ]);
 }
 
+/// Mois regroupés : uniquement les mois réellement présents dans les
+/// transactions saisies par l'utilisateur (aucun historique inventé).
+class _CashflowMonth {
+  const _CashflowMonth(this.label, this.income, this.expenses);
+  final String label;
+  final double income;
+  final double expenses;
+}
+
+/// Abréviations de mois utilisées par les dates saisies (« 30 déc. »).
+const _frenchMonths = [
+  'janv', 'févr', 'mars', 'avr', 'mai', 'juin',
+  'juil', 'août', 'sept', 'oct', 'nov', 'déc',
+];
+
+/// Regroupe les transactions par mois et renvoie les 6 derniers mois
+/// présents dans les données (liste vide si aucune transaction).
+List<_CashflowMonth> _buildCashflow(List<FinanceTransaction> transactions) {
+  final income = <int, double>{};
+  final expenses = <int, double>{};
+  for (final t in transactions) {
+    final token = t.date.trim().split(RegExp(r'\s+')).last.toLowerCase().replaceAll('.', '');
+    final index = _frenchMonths.indexWhere((m) => token == m || token.startsWith(m));
+    if (index < 0) continue;
+    if (t.amount >= 0) {
+      income[index] = (income[index] ?? 0) + t.amount;
+    } else {
+      expenses[index] = (expenses[index] ?? 0) + t.amount.abs();
+    }
+  }
+  final indexes = {...income.keys, ...expenses.keys}.toList()..sort();
+  return indexes
+      .skip(math.max(0, indexes.length - 6))
+      .map((i) => _CashflowMonth(
+            _frenchMonths[i][0].toUpperCase() + _frenchMonths[i].substring(1),
+            income[i] ?? 0,
+            expenses[i] ?? 0,
+          ))
+      .toList();
+}
+
 class _CashflowChart extends StatelessWidget {
   const _CashflowChart({required this.data});
   final DashboardData data;
   @override
   Widget build(BuildContext context) {
-    final months = [
-      (1450.0, 910.0, 'Juil'), (1580.0, 1040.0, 'Août'), (1710.0, 980.0, 'Sept'),
-      (1620.0, 1120.0, 'Oct'), (1790.0, 1180.0, 'Nov'),
-      (data.income < 1300 ? 1300.0 : data.income, data.expenses < 1100 ? 1100.0 : data.expenses, 'Déc'),
-    ];
-    final max = months.map((m) => math.max(m.$1, m.$2)).reduce(math.max);
+    final months = _buildCashflow(data.transactions);
+    if (months.isEmpty) {
+      // Aucune opération saisie : aucun historique n'est inventé.
+      return Container(
+        height: 165,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(GlassTokens.radiusMd),
+          border: Border.all(color: GlassTokens.border),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Text(
+            'Aucune opération enregistrée : l’historique apparaîtra ici dès votre première transaction.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelSmall,
+          ),
+        ),
+      );
+    }
+    final max = months.map((m) => math.max(m.income, m.expenses)).reduce(math.max);
+    final scale = max <= 0 ? 1.0 : max;
     return SizedBox(
       height: 165,
       child: LayoutBuilder(builder: (context, c) {
-        final step = c.maxWidth / 6;
+        final step = c.maxWidth / months.length;
         return Stack(children: [
           for (var i = 0; i < months.length; i++) ...[
             Positioned(
@@ -182,7 +270,7 @@ class _CashflowChart extends StatelessWidget {
               bottom: 22,
               child: Container(
                 width: (step - 10) / 2,
-                height: (months[i].$1 / max) * 115,
+                height: (months[i].income / scale) * 115,
                 decoration: BoxDecoration(color: GlassTokens.finance, borderRadius: const BorderRadius.vertical(top: Radius.circular(3))),
               ),
             ),
@@ -191,11 +279,11 @@ class _CashflowChart extends StatelessWidget {
               bottom: 22,
               child: Container(
                 width: (step - 10) / 2,
-                height: (months[i].$2 / max) * 115,
+                height: (months[i].expenses / scale) * 115,
                 decoration: BoxDecoration(color: GlassTokens.bad, borderRadius: const BorderRadius.vertical(top: Radius.circular(3))),
               ),
             ),
-            Positioned(left: i * step, bottom: 0, child: SizedBox(width: step, child: Center(child: Text(months[i].$3, style: const TextStyle(fontSize: 10, color: GlassTokens.text3))))),
+            Positioned(left: i * step, bottom: 0, child: SizedBox(width: step, child: Center(child: Text(months[i].label, style: const TextStyle(fontSize: 10, color: GlassTokens.text3))))),
           ],
         ]);
       }),

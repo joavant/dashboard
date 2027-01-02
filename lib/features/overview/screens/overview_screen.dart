@@ -199,6 +199,15 @@ class _WealthChartPainter extends CustomPainter {
       canvas.drawPath(fill, Paint()..shader = LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [GlassTokens.tint(color, 56), Colors.transparent]).createShader(Rect.fromLTWH(0, 0, size.width, size.height)));
     }
     final w = size.width, h = size.height;
+    if (fin <= 0 && crypto <= 0) {
+      // Aucun compte, aucune position : aucune courbe n'est inventée.
+      final flat = Paint()
+        ..color = GlassTokens.border
+        ..strokeWidth = 2
+        ..style = PaintingStyle.stroke;
+      canvas.drawLine(Offset(w * 0.02, h * 0.7), Offset(w * 0.97, h * 0.7), flat);
+      return;
+    }
     curve([
       Offset(w * 0.02, h * 0.68), Offset(w * 0.20, h * 0.60), Offset(w * 0.38, h * 0.50),
       Offset(w * 0.56, h * 0.42), Offset(w * 0.75, h * 0.32), Offset(w * 0.97, h * 0.22),

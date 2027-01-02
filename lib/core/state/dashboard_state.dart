@@ -121,12 +121,13 @@ abstract class DashboardStore {
 }
 
 class InMemoryDashboardStore implements DashboardStore {
-  InMemoryDashboardStore({DashboardData? initial, bool firstRun = false})
-      : _data = initial ?? defaultDashboardData(),
-        _firstRun = firstRun;
+  InMemoryDashboardStore({DashboardData? initial, this.firstRun = false})
+      : _data = initial ?? defaultDashboardData();
 
   DashboardData _data;
-  bool _firstRun;
+
+  /// L'application est-elle à son premier lancement (assistant à faire) ?
+  final bool firstRun;
   bool _onboardingDone = false;
 
   @override
@@ -134,7 +135,7 @@ class InMemoryDashboardStore implements DashboardStore {
   @override
   Future<void> save(DashboardData data) async => _data = data;
   @override
-  Future<bool> isFirstRun() async => _firstRun && !_onboardingDone;
+  Future<bool> isFirstRun() async => firstRun && !_onboardingDone;
   @override
   Future<void> completeOnboarding() async => _onboardingDone = true;
 }

@@ -17,21 +17,6 @@ class AppDatabase {
 
   static Database? _database;
 
-  /// Identifiants des lignes du jeu de démonstration (version 2 de la base).
-  /// Elles sont retirées à la mise à jour pour que l'application démarre sur
-  /// une installation vierge, en mode première utilisation.
-  static const _demoTaskIds = ['t1', 't2', 't3', 't4', 't5', 't6', 't7'];
-  static const _demoMealIds = ['m1', 'm2', 'm3', 'm4'];
-  static const _demoAccountIds = ['acc1', 'acc2', 'acc3'];
-  static const _demoTransactionIds = ['tx1', 'tx2', 'tx3', 'tx4', 'tx5', 'tx6'];
-  static const _demoCryptoIds = ['btc', 'eth', 'sol', 'usdc'];
-  static const _demoHomeworkIds = ['h1', 'h2', 'h3', 'h4'];
-  static const _demoGoalNames = [
-    'Fonds d\'urgence (3 mois)',
-    'Prochain MacBook Pro M4',
-    'Voyage Japon Été 2027',
-  ];
-
   Future<Database> get database async {
     _database ??= await _initDB();
     return _database!;
@@ -113,25 +98,105 @@ class AppDatabase {
   }
 
   /// Migration depuis les versions antérieures : le jeu de démonstration
-  /// installé d'office est retiré (uniquement les lignes de démonstration,
-  /// les données saisies par l'utilisateur sont conservées).
+  /// installé d'office est retiré, pour que l'application démarre sur une
+  /// installation vierge, en mode première utilisation.
+  ///
+  /// La suppression est **sûre** : une ligne n'est effacée que si elle est
+  /// strictement identique à la ligne de démonstration d'origine (identifiant
+  /// *et* contenu). Ainsi :
+  /// - une ligne que l'utilisateur a modifiée (titre, solde, quantité…) est
+  ///   conservée : elle est devenue sa donnée ;
+  /// - les lignes créées par l'utilisateur portent un identifiant UUID, elles
+  ///   ne peuvent donc jamais correspondre au jeu de démonstration.
   Future<void> _clearDemoData(Database db) async {
+    final demo = defaultDashboardData();
     final batch = db.batch();
-    void deleteIds(String table, List<String> ids) {
-      for (final id in ids) {
-        batch.delete(table, where: 'id = ?', whereArgs: [id]);
-      }
+
+    /// Supprime la ligne si elle est encore strictement identique à la ligne
+    /// de démonstration décrite par [probe] (colonnes et valeurs).
+    void deleteIfIdentical(String table, String id, Map<String, Object?> probe) {
+      final conditions = <String>[];
+      final args = <Object?>[id];
+      probe.forEach((column, value) {
+        if (value == null) {
+          conditions.add('$column IS NULL');
+        } else {
+          conditions.add('$column = ?');
+          args.add(value);
+        }
+      });
+      if (conditions.isEmpty) return;
+      batch.delete(
+        table,
+        where: 'id = ? AND ${conditions.join(' AND ')}',
+        whereArgs: args,
+      );
     }
 
-    deleteIds('tasks', _demoTaskIds);
-    deleteIds('meals', _demoMealIds);
-    deleteIds('accounts', _demoAccountIds);
-    deleteIds('transactions', _demoTransactionIds);
-    deleteIds('crypto_positions', _demoCryptoIds);
-    deleteIds('pronote_homework', _demoHomeworkIds);
-    for (final name in _demoGoalNames) {
-      batch.delete('savings_goals', where: 'name = ?', whereArgs: [name]);
+    for (final t in demo.tasks) {
+      deleteIfIdentical('tasks', t.id, {
+        'title': t.title,
+        'status': t.statusName,
+        'priority': t.priority.name,
+        'due': t.due,
+        'tag': t.tag,
+      });
     }
+
+    for (final m in demo.meals) {
+      // `eaten_at` dépend de l'heure d'installation : il n'est pas comparé.
+      deleteIfIdentical('meals', m.id, {
+        'name': m.name,
+        'calories': m.calories,
+        'type': m.type,
+      });
+    }
+
+    for (final a in demo.accounts) {
+      deleteIfIdentical('accounts', a.id, {
+        'name': a.name,
+        'balance': a.balance,
+        'type': a.type,
+      });
+    }
+
+    for (final t in demo.transactions) {
+      deleteIfIdentical('transactions', t.id, {
+        'label': t.label,
+        'date': t.date,
+        'category': t.category,
+        'amount': t.amount,
+      });
+    }
+
+    for (final c in demo.cryptoPositions) {
+      // Le prix et l'historique évoluent avec les cours en direct : seuls les
+      // Champs saisis par l'utilisateur sont comparés.
+      deleteIfIdentical('crypto_positions', c.id, {
+        'symbol': c.symbol,
+        'name': c.name,
+        'quantity': c.quantity,
+        'cost_basis': c.costBasis,
+      });
+    }
+
+    for (final h in demo.homework) {
+      // `done` évolue quand l'utilisateur coche le devoir.
+      deleteIfIdentical('pronote_homework', h.id, {
+        'subject': h.subject,
+        'title': h.title,
+        'due_date': h.dueDate,
+      });
+    }
+
+    for (final g in demo.savingsGoals) {
+      batch.delete(
+        'savings_goals',
+        where: 'name = ? AND current = ? AND target = ?',
+        whereArgs: [g.name, g.current, g.target],
+      );
+    }
+
     await batch.commit(noResult: true);
   }
 }
