@@ -61,13 +61,57 @@ jobs:
           set -o pipefail
           flutter test 2>&1 | tee test.txt
 
-      - name: Build APK (release, signé avec les clés de debug pour CI)
+      # Clé de signature de publication : restaurée depuis les secrets du
+      # dépôt (générés par le workflow « Bootstrap signing key »). Sans elle,
+      # l'APK serait signé avec la clé de debug du runner : le certificat
+      # changerait à chaque build et l'application ne pourrait pas être mise à
+      # jour par-dessus une installation existante.
+      - name: Restore the release signing key
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::Aucune clé de signature dans les secrets : l'APK sera signé avec la clé de debug (certificat variable)."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > android/release-keystore.p12
+          cat > android/key.properties <<PROPS
+          storePassword=$KEYSTORE_PASSWORD
+          keyPassword=$KEY_PASSWORD
+          keyAlias=$KEY_ALIAS
+          storeFile=release-keystore.p12
+          storeType=pkcs12
+          PROPS
+          echo "Clé de signature restaurée (alias : $KEY_ALIAS)."
+
+      - name: Build APK (release, signé avec la clé de publication)
         id: build
         continue-on-error: true
         shell: bash
         run: |
           set -o pipefail
           flutter build apk --release 2>&1 | tee build.txt
+
+      # Le certificat est affiché : il doit rester identique d'une version à
+      # l'autre (c'est lui qui autorise la mise à jour sur le téléphone).
+      - name: Verify the APK signature
+        id: signature
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          APKSIGNER=$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | tail -1)
+          {
+            echo "Certificat de signature de l'APK :"
+            "$APKSIGNER" verify --print-certs "$APK" | grep -Ei 'Signer #1 certificate (DN|SHA-256)' || true
+          } 2>&1 | tee signature.txt
 
       # Les rapports sont publiés dans la PR : consultables sans accès aux
       # artefacts du run.
@@ -79,7 +123,7 @@ jobs:
           {
             echo '### Rapport de build CI'
             echo
-            for f in analyze test build; do
+            for f in analyze test build signature; do
               if [ -f "$f.txt" ]; then
                 echo "#### $f"
                 echo
@@ -102,6 +146,16 @@ jobs:
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 30
 
+      # Le certificat est transmis à la job de publication (notes de release).
+      - name: Upload signature report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-signature
+          path: signature.txt
+          retention-days: 30
+          if-no-files-found: ignore
+
       - name: Gate
         if: always()
         run: |
@@ -114,7 +168,7 @@ jobs:
   # l'artefact du run.
   publish-apk:
     needs: build-apk
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -128,18 +182,37 @@ jobs:
           name: dashboard-apk
           path: dist
 
+      - name: Download the signature report
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: apk-signature
+          path: signature
+
       - name: Publish rolling release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
+          # Empreinte du certificat : elle doit rester stable d'une version à
+          # l'autre, sinon le téléphone refuse la mise à jour.
+          FINGERPRINT=$(grep -i 'SHA-256' signature/apk-signature/signature.txt 2>/dev/null | head -1 | sed 's/^[[:space:]]*//' || true)
+          if [ -z "$FINGERPRINT" ]; then
+            FINGERPRINT='(empreinte non disponible)'
+          fi
           cd dist
+          NOTES="Version de développement du tableau de bord personnel (Liquid Glass).
+          L'artefact est remplacé à chaque build de \`main\`.
+
+          **Certificat de signature** (doit rester identique d'une version à l'autre) :
+          \`$FINGERPRINT\`"
           if gh release view apk-latest >/dev/null 2>&1; then
             gh release upload apk-latest app-release.apk --clobber
+            gh release edit apk-latest --notes "$NOTES"
           else
             gh release create apk-latest app-release.apk \
               --title "APK — Dashboard Personnel" \
-              --notes "Version de développement du tableau de bord personnel (Liquid Glass). L'artefact est remplacé à chaque build de \`main\`." \
+              --notes "$NOTES" \
               --target main
           fi
           cd ..
