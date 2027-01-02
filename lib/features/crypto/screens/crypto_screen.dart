@@ -81,6 +81,14 @@ class CryptoScreen extends ConsumerWidget {
                     title: "Positions d'actifs",
                     trailing: GlassButton(label: 'Ajouter un actif', compact: true, onPressed: () => _showAddAsset(context, ref)),
                   ),
+                  if (d.cryptoPositions.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                        'Aucune position suivie : ajoutez un actif pour suivre sa valorisation en direct.',
+                        style: TextStyle(color: GlassTokens.text3, fontSize: 13),
+                      ),
+                    ),
                   for (final c in d.cryptoPositions) _PositionTile(position: c, context: context, ref: ref),
                   const SizedBox(height: 12),
                   _LiveStatus(),

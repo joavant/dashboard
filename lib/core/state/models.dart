@@ -112,6 +112,7 @@ class DashboardData {
     this.taskPriorityFilter,
     this.taskTagFilter,
     required this.tasksViewMode,
+    this.displayName = '',
   });
 
   final List<Task> tasks;
@@ -130,6 +131,10 @@ class DashboardData {
   final TaskPriority? taskPriorityFilter;
   final String? taskTagFilter;
   final String tasksViewMode; // 'list' | 'kanban'
+
+  /// Prénom saisi pendant l'assistant de première utilisation (accueil
+  /// personnalisé). Vide si l'utilisateur ne l'a pas renseigné.
+  final String displayName;
 
   // --- Sélecteurs partagés (garantissent la cohérence overview ↔ modules) ---
   int get totalKcal => meals.fold(0, (s, m) => s + m.calories);
@@ -192,6 +197,7 @@ class DashboardData {
     TaskPriority? taskPriorityFilter,
     String? taskTagFilter,
     String? tasksViewMode,
+    String? displayName,
     bool clearPriorityFilter = false,
     bool clearTagFilter = false,
   }) => DashboardData(
@@ -211,5 +217,6 @@ class DashboardData {
         taskPriorityFilter: clearPriorityFilter ? null : (taskPriorityFilter ?? this.taskPriorityFilter),
         taskTagFilter: clearTagFilter ? null : (taskTagFilter ?? this.taskTagFilter),
         tasksViewMode: tasksViewMode ?? this.tasksViewMode,
+        displayName: displayName ?? this.displayName,
       );
 }

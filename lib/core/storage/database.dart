@@ -9,12 +9,28 @@ import '../../features/calories/models/meal.dart';
 import '../../features/finance/models/bank_account.dart';
 import '../../features/pronote/models/pronote_homework.dart';
 
-/// Base SQLite unique du dashboard (version 2 : 5 modules + préférences).
+/// Base SQLite unique du dashboard (version 3 : 5 modules + préférences +
+/// assistant de première utilisation).
 class AppDatabase {
   AppDatabase._privateConstructor();
   static final AppDatabase instance = AppDatabase._privateConstructor();
 
   static Database? _database;
+
+  /// Identifiants des lignes du jeu de démonstration (version 2 de la base).
+  /// Elles sont retirées à la mise à jour pour que l'application démarre sur
+  /// une installation vierge, en mode première utilisation.
+  static const _demoTaskIds = ['t1', 't2', 't3', 't4', 't5', 't6', 't7'];
+  static const _demoMealIds = ['m1', 'm2', 'm3', 'm4'];
+  static const _demoAccountIds = ['acc1', 'acc2', 'acc3'];
+  static const _demoTransactionIds = ['tx1', 'tx2', 'tx3', 'tx4', 'tx5', 'tx6'];
+  static const _demoCryptoIds = ['btc', 'eth', 'sol', 'usdc'];
+  static const _demoHomeworkIds = ['h1', 'h2', 'h3', 'h4'];
+  static const _demoGoalNames = [
+    'Fonds d\'urgence (3 mois)',
+    'Prochain MacBook Pro M4',
+    'Voyage Japon Été 2027',
+  ];
 
   Future<Database> get database async {
     _database ??= await _initDB();
@@ -25,13 +41,14 @@ class AppDatabase {
     final dir = await getApplicationDocumentsDirectory();
     return openDatabase(
       join(dir.path, 'dashboard.db'),
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await _createSchema(db);
-        await _seed(db);
+        await _seedDefaults(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createSchema(db);
+        if (oldVersion < 3) await _clearDemoData(db);
       },
     );
   }
@@ -82,39 +99,39 @@ class AppDatabase {
       )''');
   }
 
-  Future<void> _seed(Database db) async {
-    final d = defaultDashboardData();
-    final now = DateTime.now().toIso8601String();
+  /// Installation neuve : seuls les réglages par défaut sont écrits.
+  /// Aucune donnée de démonstration n'est injectée — l'application démarre
+  /// vide et l'assistant de première utilisation guide la configuration.
+  Future<void> _seedDefaults(Database db) async {
     final batch = db.batch();
-    for (var i = 0; i < d.tasks.length; i++) {
-      final t = d.tasks[i];
-      batch.insert('tasks', {...t.toMap(), 'sort_order': d.tasks.length - i, 'created_at': now});
+    batch.insert('settings', {'key': 'calorieTarget', 'value': '$kDefaultCalorieTarget'});
+    batch.insert('settings', {'key': 'waterGlasses', 'value': '0'});
+    batch.insert('settings', {'key': 'waterGoal', 'value': '$kDefaultWaterGoal'});
+    batch.insert('settings', {'key': 'cryptoPeriod', 'value': '7J'});
+    batch.insert('settings', {'key': 'tasksViewMode', 'value': 'list'});
+    await batch.commit(noResult: true);
+  }
+
+  /// Migration depuis les versions antérieures : le jeu de démonstration
+  /// installé d'office est retiré (uniquement les lignes de démonstration,
+  /// les données saisies par l'utilisateur sont conservées).
+  Future<void> _clearDemoData(Database db) async {
+    final batch = db.batch();
+    void deleteIds(String table, List<String> ids) {
+      for (final id in ids) {
+        batch.delete(table, where: 'id = ?', whereArgs: [id]);
+      }
     }
-    for (final m in d.meals) {
-      batch.insert('meals', m.toMap());
+
+    deleteIds('tasks', _demoTaskIds);
+    deleteIds('meals', _demoMealIds);
+    deleteIds('accounts', _demoAccountIds);
+    deleteIds('transactions', _demoTransactionIds);
+    deleteIds('crypto_positions', _demoCryptoIds);
+    deleteIds('pronote_homework', _demoHomeworkIds);
+    for (final name in _demoGoalNames) {
+      batch.delete('savings_goals', where: 'name = ?', whereArgs: [name]);
     }
-    for (final a in d.accounts) {
-      batch.insert('accounts', a.toMap());
-    }
-    for (final t in d.transactions) {
-      batch.insert('transactions', {'id': t.id, 'label': t.label, 'date': t.date, 'category': t.category, 'amount': t.amount});
-    }
-    for (final g in d.savingsGoals) {
-      batch.insert('savings_goals', {'name': g.name, 'current': g.current, 'target': g.target});
-    }
-    for (final c in d.cryptoPositions) {
-      batch.insert('crypto_positions', {
-        'id': c.id, 'symbol': c.symbol, 'name': c.name, 'price': c.price,
-        'change24h': c.change24h, 'quantity': c.quantity, 'cost_basis': c.costBasis,
-        'history': c.history.join(','),
-      });
-    }
-    for (final h in d.homework) {
-      batch.insert('pronote_homework', {'id': h.id, 'subject': h.subject, 'title': h.title, 'due_date': h.dueDate, 'done': h.done ? 1 : 0});
-    }
-    batch.insert('settings', {'key': 'calorieTarget', 'value': '${d.calorieTarget}'});
-    batch.insert('settings', {'key': 'waterGlasses', 'value': '${d.waterGlasses}'});
-    batch.insert('settings', {'key': 'tasksViewMode', 'value': d.tasksViewMode});
     await batch.commit(noResult: true);
   }
 }
@@ -128,7 +145,6 @@ class SqliteDashboardStore implements DashboardStore {
   Future<DashboardData> load() async {
     final db = await _db.database;
     final settings = {for (final r in await db.query('settings')) r['key'] as String: r['value'] as String};
-    final defaults = defaultDashboardData();
 
     final taskRows = await db.query('tasks', orderBy: 'sort_order DESC, created_at DESC');
     final mealRows = await db.query('meals', orderBy: 'eaten_at DESC');
@@ -141,9 +157,9 @@ class SqliteDashboardStore implements DashboardStore {
     return DashboardData(
       tasks: taskRows.map(Task.fromMap).toList(),
       meals: mealRows.map(MealEntry.fromMap).toList(),
-      calorieTarget: int.tryParse(settings['calorieTarget'] ?? '') ?? defaults.calorieTarget,
-      waterGlasses: int.tryParse(settings['waterGlasses'] ?? '') ?? defaults.waterGlasses,
-      waterGoal: defaults.waterGoal,
+      calorieTarget: int.tryParse(settings['calorieTarget'] ?? '') ?? kDefaultCalorieTarget,
+      waterGlasses: int.tryParse(settings['waterGlasses'] ?? '') ?? 0,
+      waterGoal: int.tryParse(settings['waterGoal'] ?? '') ?? kDefaultWaterGoal,
       cryptoPositions: cryptoRows.map((r) => CryptoPosition(
             id: r['id'] as String,
             symbol: r['symbol'] as String,
@@ -154,7 +170,7 @@ class SqliteDashboardStore implements DashboardStore {
             costBasis: (r['cost_basis'] as num?)?.toDouble() ?? 0,
             history: ((r['history'] as String?) ?? '').split(',').where((s) => s.isNotEmpty).map(double.parse).toList(),
           )).toList(),
-      cryptoPeriod: settings['cryptoPeriod'] ?? defaults.cryptoPeriod,
+      cryptoPeriod: settings['cryptoPeriod'] ?? '7J',
       accounts: accountRows.map(BankAccount.fromMap).toList(),
       transactions: txRows.map((r) => FinanceTransaction(
             id: r['id'] as String,
@@ -168,7 +184,10 @@ class SqliteDashboardStore implements DashboardStore {
             current: (r['current'] as num).toDouble(),
             target: (r['target'] as num).toDouble(),
           )).toList(),
-      schedule: defaults.schedule,
+      // L'emploi du temps et les moyennes proviennent de Pronote : tant que
+      // l'utilisateur n'est pas connecté, ces listes restent vides (aucune
+      // donnée de démonstration).
+      schedule: const <ScheduleSlot>[],
       homework: hwRows.map((r) => PronoteHomework(
             id: r['id'] as String,
             subject: r['subject'] as String,
@@ -176,9 +195,24 @@ class SqliteDashboardStore implements DashboardStore {
             dueDate: r['due_date'] as String,
             done: (r['done'] as int?) == 1,
           )).toList(),
-      grades: defaults.grades,
+      grades: const <PronoteGrade>[],
       tasksViewMode: settings['tasksViewMode'] ?? 'list',
+      displayName: settings['displayName'] ?? '',
     );
+  }
+
+  @override
+  Future<bool> isFirstRun() async {
+    final db = await _db.database;
+    final rows = await db.query('settings', where: 'key = ?', whereArgs: ['onboardingCompleted'], limit: 1);
+    if (rows.isEmpty) return true;
+    return rows.first['value'] != '1';
+  }
+
+  @override
+  Future<void> completeOnboarding() async {
+    final db = await _db.database;
+    await db.insert('settings', {'key': 'onboardingCompleted', 'value': '1'}, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   @override
@@ -219,8 +253,10 @@ class SqliteDashboardStore implements DashboardStore {
       }
       await tx.insert('settings', {'key': 'calorieTarget', 'value': '${d.calorieTarget}'}, conflictAlgorithm: ConflictAlgorithm.replace);
       await tx.insert('settings', {'key': 'waterGlasses', 'value': '${d.waterGlasses}'}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.insert('settings', {'key': 'waterGoal', 'value': '${d.waterGoal}'}, conflictAlgorithm: ConflictAlgorithm.replace);
       await tx.insert('settings', {'key': 'cryptoPeriod', 'value': d.cryptoPeriod}, conflictAlgorithm: ConflictAlgorithm.replace);
       await tx.insert('settings', {'key': 'tasksViewMode', 'value': d.tasksViewMode}, conflictAlgorithm: ConflictAlgorithm.replace);
+      await tx.insert('settings', {'key': 'displayName', 'value': d.displayName}, conflictAlgorithm: ConflictAlgorithm.replace);
     });
   }
 }

@@ -12,9 +12,9 @@ import 'pronote_connect_sheet.dart';
 /// Pronote : connexion au service, emploi du temps du jour, devoirs
 /// cochables, moyennes (noms complets) et vie scolaire.
 ///
-/// Sans identifiants, le module fonctionne avec les données de démonstration ;
-/// dès qu'une connexion est établie, les données affichées proviennent de
-/// l'établissement et peuvent être synchronisées.
+/// Sans identifiants, le module reste vide (aucune donnée de démonstration) :
+/// les contenus affichés proviennent uniquement de l'établissement, une fois
+/// la connexion établie.
 class PronoteScreen extends ConsumerWidget {
   const PronoteScreen({super.key});
 
@@ -81,29 +81,48 @@ class PronoteScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    CardHeader(title: 'Vie scolaire & assiduité', trailing: const GlassBadge(label: 'Statut irréprochable', up: true, color: GlassTokens.ok)),
-                    Row(children: [
-                      Expanded(child: _Stat(title: 'Absences non justifiées', value: '0', color: GlassTokens.ok)),
-                      const SizedBox(width: 10),
-                      Expanded(child: _Stat(title: 'Retard (justifié)', value: '1', color: GlassTokens.warn)),
-                    ]),
-                    const SizedBox(height: 14),
-                    Text('Dernière note saisie', style: Theme.of(context).textTheme.labelMedium),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: GlassTokens.cardDecoration(radius: GlassTokens.radiusMd, fillColor: GlassTokens.fillSubtle),
-                      child: Row(children: [
-                        const Expanded(
-                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                            Text('DS N°3 · Informatique (Arbres binaires)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
-                            SizedBox(height: 3),
-                            Text('Coeff. 3 · Moyenne classe : 13.4/20', style: TextStyle(fontSize: 11.5, color: GlassTokens.text3)),
-                          ]),
-                        ),
-                        const Text('18.5 /20', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: GlassTokens.ok, fontFeatures: [FontFeature.tabularFigures()])),
-                      ]),
+                    CardHeader(
+                      title: 'Vie scolaire',
+                      trailing: GlassBadge(
+                        label: connection.isConnected ? 'Synchronisé' : 'Non connecté',
+                        up: connection.isConnected,
+                        color: connection.isConnected ? GlassTokens.ok : GlassTokens.text2,
+                      ),
                     ),
+                    if (connection.isConnected) ...[
+                      _Stat(
+                        title: 'Établissement',
+                        value: connection.establishment.isEmpty ? '—' : connection.establishment,
+                        color: GlassTokens.text1,
+                      ),
+                      const SizedBox(height: 10),
+                      _Stat(
+                        title: 'Classe',
+                        value: connection.className.isEmpty ? '—' : connection.className,
+                        color: GlassTokens.text1,
+                      ),
+                      const SizedBox(height: 10),
+                      _Stat(
+                        title: 'Élève',
+                        value: connection.studentName.isEmpty ? '—' : connection.studentName,
+                        color: GlassTokens.text1,
+                      ),
+                    ] else ...[
+                      // Sans connexion, aucune donnée d'exemple n'est
+                      // affichée : la vie scolaire est publiée par
+                      // l'établissement et nécessite une authentification.
+                      Text(
+                        'La vie scolaire (absences, retards, dernières notes) est publiée par votre établissement. '
+                        'Connectez-vous pour la consulter.',
+                        style: Theme.of(context).textTheme.labelSmall,
+                      ),
+                      const SizedBox(height: 14),
+                      GlassButton(
+                        label: 'Se connecter à Pronote',
+                        icon: Icons.lock_open_rounded,
+                        onPressed: () => PronoteConnectSheet.show(context),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -162,7 +181,7 @@ class _ConnectionCard extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  connected ? connection.establishment : 'Pronote · mode démonstration',
+                  connected ? connection.establishment : 'Pronote · non connecté',
                   style: Theme.of(context).textTheme.titleSmall,
                 ),
                 const SizedBox(height: 3),
