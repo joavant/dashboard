@@ -76,6 +76,14 @@ saturation, seul le voile change — la lisibilité n'est jamais sacrifiée.
 - **Finances** : comptes, flux de trésorerie, donut par catégorie, objectifs d'épargne,
   suivi du budget mensuel (consommation, projection de fin de mois, budget restant / jour),
   taux d'épargne, convertisseur et taux de change en direct (BCE / Frankfurter).
+  Les **charges récurrentes** (loyer, abonnement, salaire) se déclarent en une fois :
+  chaque gabarit porte un montant, une fréquence (quotidien, jours ouvrés, hebdomadaire,
+  bihebdomadaire, mensuel, annuel) et une première échéance. À chaque échéance atteinte,
+  une vraie transaction est enregistrée et le gabarit passe à l'occurrence suivante ;
+  la création est **idempotente** (recharger la page ne duplique rien), les échéances
+  de fin de mois et du 29 février sont gérées, et une transaction ponctuelle reste
+  ponctuelle (aucun gabarit créé). La vue Finances liste les prochaines occurrences
+  et le **total mensuel récurrent**.
 
 **Données en direct** (toutes sans clé ni compte, avec repli hors ligne)
 
@@ -115,8 +123,10 @@ saturation, seul le voile change — la lisibilité n'est jamais sacrifiée.
   export **CSV** (transactions, tâches), **import CSV** (transactions, tâches) et
   export/import **iCalendar (.ics)**.
 - **Accessibilité clavier** : la modale piège le focus (Tab et Maj+Tab y restent),
-  le focus revient au bouton qui l'a ouverte à la fermeture, et Échap ferme toujours
-  la fenêtre courante.
+  le focus revient au bouton qui l'a ouverte à la fermeture — même si la vue a été
+  re-rendue entre-temps (le contrôle est retrouvé par son identité, pas par sa
+  référence) — et Échap ferme toujours la fenêtre courante, sans laisser le focus
+  piégé dans une modale fermée.
 - **Offline-first** : tout l'état vit dans `localStorage` (clé `liquid_dashboard_data_v2`),
   la coquille est servie depuis le cache, aucune donnée n'est envoyée à un serveur.
   Les **derniers cours, la météo et les taux de change réels** sont conservés à part
@@ -211,7 +221,7 @@ lib/
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/pages.yml` | job `verify-demo` (930 contrôles jsdom + 71 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/pages.yml` | job `verify-demo` (978 contrôles jsdom + 71 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
 | `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.
@@ -224,7 +234,7 @@ Tout est exécuté en CI à chaque push et sur chaque pull request :
 
 | Contrôle | Résultat |
 |---|---|
-| Harnais jsdom de la démo (`tools/verify-demo.js`) | **930/930** contrôles, 0 erreur console |
+| Harnais jsdom de la démo (`tools/verify-demo.js`) | **978/978** contrôles, 0 erreur console |
 | Harnais de parcours (`tools/verify-integration.js`) | **71/71** contrôles |
 | Test d'intégration du proxy (`tools/verify-proxy.mjs`) | **14/14** contrôles |
 | Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **41/41** contrôles |

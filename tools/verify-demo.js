@@ -55,6 +55,15 @@ async function loadPage(port, entry, opts = {}) {
         });
       }
       win.Element.prototype.scrollIntoView = function () {};
+      // jsdom n'a pas de moteur de rendu : `offsetParent` vaut toujours null,
+      // ce qui pousse GSAP à déplacer les nœuds pour mesurer leur
+      // transformation. Un déplacement fait perdre le focus (le nœud
+      // focalisé sort brièvement du document). On se rapproche du
+      // comportement d'un navigateur en renvoyant l'élément parent.
+      Object.defineProperty(win.HTMLElement.prototype, 'offsetParent', {
+        configurable: true,
+        get() { return this.parentElement; }
+      });
       // Réseau simulé : prix crypto « en direct » + échec de Pronote.
       win.fetch = async (url) => {
         const target = String(url);
@@ -798,6 +807,75 @@ async function main() {
       JSON.stringify(shared && shared.files && shared.files.map(f => f.name)));
     delete win.navigator.share;
 
+    // --- Charges récurrentes ---
+    await goto(win, doc, '#/finance');
+    ok(tag + 'recurring: the card is displayed',
+      doc.querySelector('#view-root').textContent.includes('Charges récurrentes'));
+    const templates = win.__dashboard.getState().recurringTx || [];
+    ok(tag + 'recurring: the demo ships templates', templates.length >= 3, String(templates.length));
+
+    // Un gabarit échu a produit une transaction réelle.
+    const materialized = win.__dashboard.getState().transactions.filter(t => t.recurring);
+    ok(tag + 'recurring: a due template produced a transaction', materialized.length >= 1,
+      String(materialized.length));
+    ok(tag + 'recurring: the transaction keeps the amount',
+      materialized[0] && materialized[0].amt === -10.99, JSON.stringify(materialized[0]));
+    ok(tag + 'recurring: the template moved to its next occurrence',
+      templates.find(t => t.id === 'rt2').date > new Date().toISOString().slice(0, 10),
+      templates.find(t => t.id === 'rt2').date);
+
+    // La matérialisation est idempotente : rejouer ne duplique rien.
+    const txCount = win.__dashboard.getState().transactions.length;
+    const again = win.__dashboard.materializeRecurringTransactions();
+    ok(tag + 'recurring: replaying creates nothing new', again.length === 0, String(again.length));
+    ok(tag + 'recurring: replaying does not duplicate transactions',
+      win.__dashboard.getState().transactions.length === txCount,
+      txCount + ' → ' + win.__dashboard.getState().transactions.length);
+
+    // Le total mensuel récurrent est calculé.
+    const monthly = win.__dashboard.recurringMonthlyTotal();
+    ok(tag + 'recurring: the monthly total is computed', typeof monthly === 'number' && monthly !== 0,
+      String(monthly));
+
+    // Création d'une charge récurrente depuis la modale transaction.
+    const templatesBefore = win.__dashboard.getState().recurringTx.length;
+    click(win, doc.querySelector('#view-root [data-act="open-new-tx"]'));
+    await new Promise(r => setTimeout(r, 80));
+    ok(tag + 'recurring: the transaction form offers a repetition', !!doc.getElementById('m-tx-repeat'));
+    ok(tag + 'recurring: the transaction form offers a first due date', !!doc.getElementById('m-tx-date'));
+    setVal(win, doc.getElementById('m-tx-label'), 'Internet fibre');
+    setVal(win, doc.getElementById('m-tx-amt'), '-39.99');
+    setVal(win, doc.getElementById('m-tx-repeat'), 'monthly');
+    click(win, doc.getElementById('modal-submit'));
+    await new Promise(r => setTimeout(r, 80));
+    const newTemplates = win.__dashboard.getState().recurringTx;
+    ok(tag + 'recurring: the template is created', newTemplates.length === templatesBefore + 1,
+      String(newTemplates.length));
+    const createdTemplate = newTemplates.find(t => t.label === 'Internet fibre');
+    ok(tag + 'recurring: the template keeps the amount and the frequency',
+      createdTemplate && createdTemplate.amt === -39.99 && createdTemplate.repeat === 'monthly',
+      JSON.stringify(createdTemplate));
+    ok(tag + 'recurring: a template is not a transaction',
+      !win.__dashboard.getState().transactions.some(t => t.label === 'Internet fibre'));
+
+    // Une transaction unique reste une transaction unique.
+    const txCountBefore = win.__dashboard.getState().transactions.length;
+    click(win, doc.querySelector('#view-root [data-act="open-new-tx"]'));
+    await new Promise(r => setTimeout(r, 80));
+    setVal(win, doc.getElementById('m-tx-label'), 'Café du matin');
+    setVal(win, doc.getElementById('m-tx-amt'), '-2.50');
+    setVal(win, doc.getElementById('m-tx-repeat'), '');
+    click(win, doc.getElementById('modal-submit'));
+    await new Promise(r => setTimeout(r, 80));
+    ok(tag + 'recurring: a one-off transaction is created immediately',
+      win.__dashboard.getState().transactions.some(t => t.label === 'Café du matin'));
+    ok(tag + 'recurring: a one-off transaction adds no template',
+      win.__dashboard.getState().recurringTx.length === templatesBefore + 1,
+      String(win.__dashboard.getState().recurringTx.length));
+    ok(tag + 'recurring: a one-off transaction is counted once',
+      win.__dashboard.getState().transactions.length === txCountBefore + 1,
+      txCountBefore + ' → ' + win.__dashboard.getState().transactions.length);
+
     // --- Accessibilité de la modale : focus piégé et focus restauré ---
     await goto(win, doc, '#/overview');
     const openSettingsBtn = doc.querySelector('#view-root [data-act="open-settings"]');
@@ -823,9 +901,12 @@ async function main() {
 
     click(win, doc.querySelector('#modal-overlay [data-act="close-modal"]'));
     await new Promise(r => setTimeout(r, 60));
+    // Le contrôle peut avoir été reconstruit par un rendu : on compare son
+    // identité (l'action qu'il déclenche), pas sa référence.
+    const focused = doc.activeElement;
     ok(tag + 'a11y: the focus returns to the opening control',
-      doc.activeElement === openSettingsBtn,
-      doc.activeElement && (doc.activeElement.id || doc.activeElement.tagName));
+      !!focused && focused.getAttribute && focused.getAttribute('data-act') === 'open-settings',
+      focused && (focused.getAttribute('data-act') || focused.tagName));
 
     // --- Notes (bloc-notes local) ---
     await goto(win, doc, '#/notes');

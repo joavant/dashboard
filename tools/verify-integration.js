@@ -68,6 +68,15 @@ async function loadPage(port, entry, opts = {}) {
       win.HTMLCanvasElement.prototype.getContext = () => null;
       win.matchMedia = win.matchMedia || (() => ({ matches: false, addListener() {}, removeListener() {} }));
       win.Element.prototype.scrollIntoView = function () {};
+      // jsdom n'a pas de moteur de rendu : `offsetParent` vaut toujours null,
+      // ce qui pousse GSAP à déplacer les nœuds pour mesurer leur
+      // transformation. Un déplacement fait perdre le focus (le nœud
+      // focalisé sort brièvement du document). On se rapproche du
+      // comportement d'un navigateur en renvoyant l'élément parent.
+      Object.defineProperty(win.HTMLElement.prototype, 'offsetParent', {
+        configurable: true,
+        get() { return this.parentElement; }
+      });
       if (opts.storage) {
         Object.defineProperty(win, 'localStorage', { configurable: true, get: () => opts.storage });
       }

@@ -449,6 +449,11 @@
       { id: 'acc2', name: 'Livret A (Épargne)', type: 'Épargne', bal: 8500.00 },
       { id: 'acc3', name: 'PayPal Solde', type: 'PayPal', bal: 184.20 }
     ],
+    recurringTx: [
+      { id: 'rt1', label: 'Loyer', cat: 'Logement', amt: -650, repeat: 'monthly', date: isoDate(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 5)) },
+      { id: 'rt2', label: 'Abonnement musique', cat: 'Loisirs', amt: -10.99, repeat: 'monthly', date: isoDate(addDays(new Date(), -2)) },
+      { id: 'rt3', label: 'Salaire', cat: 'Revenu', amt: 1450, repeat: 'monthly', date: isoDate(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 28)) }
+    ],
     transactions: [
       { id: 'tx1', label: 'Supermarché Bio', date: '30 Déc', cat: 'Alimentation', amt: -64.80, status: 'Effectué' },
       { id: 'tx2', label: 'Virement Bourse CROUS', date: '28 Déc', cat: 'Revenu', amt: 520.00, status: 'Effectué' },
@@ -514,7 +519,7 @@
     const s = Object.assign({}, clone(DEFAULT_STATE), parsed || {});
     ['tasks', 'meals', 'cryptoPositions', 'financeAccounts', 'transactions',
       'savingsGoals', 'pronoteSchedule', 'pronoteHomework', 'pronoteGrades',
-      'events', 'notes'].forEach(k => {
+      'events', 'notes', 'recurringTx'].forEach(k => {
       if (!Array.isArray(s[k])) s[k] = clone(DEFAULT_STATE[k]);
     });
     s.cryptoPositions.forEach(p => {
@@ -993,6 +998,26 @@
               ${meter(g.cur / g.target, '#60A5FA')}
             </div>`;
           }).join('')}
+        </div>
+
+        <div class="card glass">
+          <div class="card-head">
+            <h2>Charges récurrentes</h2>
+            <button class="btn sm ghost" data-act="open-new-tx">${ICONS.plus} Récurrente</button>
+          </div>
+          ${(state.recurringTx || []).length ? `
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Désignation</th><th>Fréquence</th><th>Prochaine</th><th class="num">Montant</th></tr></thead>
+                <tbody>${(state.recurringTx || []).map(t => `
+                  <tr><td><b>${escapeHtml(t.label)}</b> <span class="tag">${escapeHtml(t.cat)}</span></td>
+                  <td class="t-sub">${escapeHtml(repeatLabel(t.repeat))}</td>
+                  <td class="t-sub">${escapeHtml(shortDayLabel(t.date))}</td>
+                  <td class="num" style="font-weight:600;color:${t.amt > 0 ? 'var(--ok)' : 'var(--text-1)'}">${signed(t.amt, fmtEur)}</td></tr>`).join('')}</tbody>
+              </table>
+            </div>
+            <div class="settings-hint">Total mensuel récurrent : ${signed(recurringMonthlyTotal(), fmtEur)}</div>`
+            : '<div class="empty">Aucune charge récurrente — indiquez une répétition lors de l’ajout d’une transaction.</div>'}
         </div>
 
         <div class="card glass">
@@ -2240,6 +2265,65 @@
     }
   }
 
+  // --- Charges récurrentes -------------------------------------------------
+
+  /**
+   * Matérialise les charges récurrentes dont l'échéance est atteinte.
+   *
+   * Chaque gabarit produit une transaction réelle à sa date d'échéance, puis
+   * passe à l'occurrence suivante. La création est idempotente : recharger
+   * la page ne duplique pas les transactions déjà enregistrées.
+   */
+  function materializeRecurringTransactions(reference) {
+    const today = todayISO();
+    const created = [];
+    (state.recurringTx || []).forEach(template => {
+      if (!template || !template.repeat || !template.date) return;
+      let guard = 0;
+      while (template.date <= today && guard < 400) {
+        const label = shortDayLabel(template.date);
+        const already = (state.transactions || []).some(t =>
+          t.label === template.label && t.date === label);
+        if (!already) {
+          const tx = {
+            id: 'tx_rec_' + template.id + '_' + template.date,
+            label: template.label,
+            cat: template.cat || 'Divers',
+            amt: Number(template.amt) || 0,
+            date: label,
+            status: 'Effectué',
+            recurring: true
+          };
+          state.transactions.unshift(tx);
+          created.push(tx);
+          // Le solde du compte est impacté comme pour une saisie manuelle.
+          const acc = (state.financeAccounts || [])[0];
+          if (acc && typeof acc.bal === 'number') {
+            acc.bal = Math.round((acc.bal + tx.amt) * 100) / 100;
+          }
+        }
+        const next = advanceBy(template.repeat, template.date);
+        if (!next) break;
+        template.date = next;
+        guard += 1;
+      }
+    });
+    if (created.length) {
+      saveState();
+      render({ animate: false });
+    }
+    return created;
+  }
+
+  /** Somme mensuelle des charges récurrentes (les/journaliers sont ramenés au mois). */
+  function recurringMonthlyTotal() {
+    const perMonth = { daily: 30.44, weekdays: 21.75, weekly: 4.345, biweekly: 2.1725, monthly: 1, yearly: 1 / 12 };
+    return (state.recurringTx || []).reduce((sum, t) => {
+      const factor = perMonth[t.repeat] || 0;
+      return sum + (Number(t.amt) || 0) * factor;
+    }, 0);
+  }
+
   function renderNotes() {
     const query = state.notesQuery || '';
     const { pinnedBlock, othersBlock } = notesGridHtml();
@@ -2862,6 +2946,13 @@
 
   const reducedMotion = () => window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+  /**
+   * Rendu de la vue.
+   *
+   * Le focus de l'utilisateur est conservé d'un rendu à l'autre : une
+   * actualisation des cours ou de la météo ne doit pas le renvoyer au début
+   * de la page.
+   */
   function render(opts = {}) {
     const current = getCurrentView();
     const root = document.getElementById('view-root');
@@ -2870,6 +2961,12 @@
     currentView = current;
 
     const mount = () => {
+      // Le focus est mémorisé avant le re-rendu : une actualisation des cours
+      // ou de la météo ne doit pas faire perdre la place de l'utilisateur au
+      // clavier. La vue étant reconstruite, on restaure le focus sur
+      // l'élément équivalent du nouveau HTML.
+      const focused = document.activeElement;
+      const focusKey = focusKeyOf(focused);
       root.innerHTML = views[current]();
       document.querySelectorAll('[data-view]').forEach(el => {
         const active = el.dataset.view === current;
@@ -2878,12 +2975,23 @@
       });
       updateGreeting();
       if (current === 'tasks' && state.tasksViewMode === 'kanban') setupKanbanDragDrop();
-
       if (window.gsap && !reducedMotion() && opts.animate !== false) {
         const targets = root.querySelectorAll('.card, .kcol, .rowitem, tbody tr, .kcard');
         window.gsap.killTweensOf(targets);
         window.gsap.fromTo(targets, { opacity: 0, y: 9 },
           { opacity: 1, y: 0, duration: 0.3, stagger: { each: 0.018, from: 'start' }, ease: 'power2.out', clearProps: 'transform,opacity' });
+      }
+
+      // Le focus est restauré APRÈS l'animation : GSAP déplace brièvement les
+      // cartes pour mesurer leur transformation, ce qui fait sortir le nœud
+      // focalisé du document (le focus est alors perdu). Si l'élément
+      // focalisé a été détruit par le re-rendu, on rend le focus à son
+      // équivalent dans le nouveau HTML.
+      if (focusKey && focused && document.activeElement !== focused) {
+        const target = document.contains(focused) ? focused : findByFocusKey(focusKey);
+        if (target) {
+          try { target.focus({ preventScroll: true }); } catch (_) { /* ignoré */ }
+        }
       }
     };
 
@@ -3508,12 +3616,58 @@
     note: 'Nouvelle Note'
   };
 
+  /** État volatil de la modale (jamais persisté). */
+  const modalState = { open: null, payload: null, returnFocus: null, focusKey: null };
+
+  /**
+   * Identité stable d'un élément, pour le retrouver après un re-rendu.
+   *
+   * Un re-rendu de la vue (actualisation des cours, de la météo…) remplace
+   * le HTML : l'élément qui a ouvert la modale n'est plus dans le document.
+   * On garde alors son « identité » (`data-act`, `data-id`, `id`) pour
+   * retrouver l'équivalent dans la nouvelle vue.
+   */
+  function focusKeyOf(el) {
+    if (!el || !el.getAttribute) return null;
+    const act = el.getAttribute('data-act') || '';
+    const dataId = el.getAttribute('data-id') || '';
+    const elId = el.id || '';
+    if (!act && !elId) return null;
+    return { act, dataId, elId };
+  }
+
+  /** Retrouve l'élément correspondant à une clé de focus. */
+  function findByFocusKey(key) {
+    if (!key) return null;
+    if (key.elId) {
+      const byId = document.getElementById(key.elId);
+      if (byId) return byId;
+    }
+    if (key.act) {
+      const selector = key.dataId
+        ? `[data-act="${key.act}"][data-id="${key.dataId}"]`
+        : `[data-act="${key.act}"]`;
+      const root = document.getElementById('view-root');
+      const scoped = root && root.querySelector(selector);
+      if (scoped) return scoped;
+      const anywhere = document.querySelector(selector);
+      if (anywhere) return anywhere;
+    }
+    return null;
+  }
+
   function openModal(type, payload) {
     // L'élément qui ouvre la modale est mémorisé : le focus y revient à la
     // fermeture, pour ne pas perdre sa place au clavier.
-    if (!state.modalOpen) state.modalReturnFocus = document.activeElement || null;
-    state.modalOpen = type;
-    state.modalPayload = payload || null;
+    // L'état de la modale est volatil : il ne doit pas être persisté, sinon
+    // une page rechargée « rouvrirait » une modale et perdrait la cible du
+    // focus à restaurer.
+    if (!modalState.open) {
+      modalState.returnFocus = document.activeElement || null;
+      modalState.focusKey = focusKeyOf(modalState.returnFocus);
+    }
+    modalState.open = type;
+    modalState.payload = payload || null;
     const overlay = document.getElementById('modal-overlay');
     const body = document.getElementById('modal-body');
     if (!overlay || !body) return;
@@ -3562,7 +3716,13 @@
           <div><label class="flabel" for="m-tx-cat">Catégorie</label><input class="input" id="m-tx-cat" placeholder="Alimentation, Loisirs..." value="Alimentation"></div>
           <div><label class="flabel" for="m-tx-amt">Montant EUR (négatif si dépense)</label><input class="input" id="m-tx-amt" type="number" step="0.01" placeholder="-12.50" value="-12.50"></div>
         </div>
-        <div><label class="flabel" for="m-tx-acc">Compte à débiter / créditer</label><select class="input" id="m-tx-acc">${state.financeAccounts.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')}</select></div>`,
+        <div><label class="flabel" for="m-tx-acc">Compte à débiter / créditer</label><select class="input" id="m-tx-acc">${state.financeAccounts.map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`).join('')}</select></div>
+        <div class="frow">
+          <div><label class="flabel" for="m-tx-repeat">Répétition</label><select class="input" id="m-tx-repeat">${REPEAT_OPTIONS.map(([v, l]) => `<option value="${v}">${escapeHtml(l)}</option>`).join('')}</select></div>
+          <div><label class="flabel" for="m-tx-date">Première échéance</label><input class="input" id="m-tx-date" type="date" value="${todayISO()}">
+            <div class="settings-hint">Une charge récurrente (loyer, abonnement, salaire) est enregistrée automatiquement à chaque échéance.</div>
+          </div>
+        </div>`,
       goal: `
         <div><label class="flabel" for="m-goal-name">Nom de l'objectif</label><input class="input" id="m-goal-name" placeholder="Ex: Permis de conduire" autofocus></div>
         <div class="frow">
@@ -3734,10 +3894,25 @@
 
     overlay.classList.add('open');
     document.body.style.overflow = 'hidden';
-    const first = body.querySelector('input, select');
-    if (first) setTimeout(() => first.focus(), 20);
     if (window.gsap && !reducedMotion()) {
       window.gsap.fromTo(body, { opacity: 0, y: 10, scale: 0.985 }, { opacity: 1, y: 0, scale: 1, duration: 0.22, ease: 'power2.out', clearProps: 'transform,opacity' });
+    }
+    // Une modale doit recevoir le clavier dès son ouverture. Le focus est
+    // pris APRÈS le lancement de l'animation : GSAP déplace brièvement la
+    // modale pour mesurer sa transformation, ce qui ferait sortir le nœud
+    // focalisé du document (et donc perdre le focus).
+    const first = body.querySelector('input, select');
+    if (first) {
+      try { first.focus({ preventScroll: true }); } catch (_) { /* ignoré */ }
+      // Repli asynchrone : si le focus s'est égaré hors de la modale
+      // (animation d'entrée, navigateur inhabituel), on le reprend.
+      setTimeout(() => {
+        const overlayEl = document.getElementById('modal-overlay');
+        const inside = overlayEl && overlayEl.contains(document.activeElement);
+        if (!inside && document.contains(first)) {
+          try { first.focus({ preventScroll: true }); } catch (_) { /* ignoré */ }
+        }
+      }, 60);
     }
 
     document.getElementById('modal-submit').onclick = () => submitModal(type);
@@ -3794,7 +3969,7 @@
     if (type === 'task') {
       const title = (val('m-task-title') || '').trim();
       if (!title) return focusInvalid('m-task-title');
-      const payload = state.modalPayload;
+      const payload = modalState.payload;
       const existing = payload && payload.id ? state.tasks.find(t => t.id === payload.id) : null;
       if (existing) {
         existing.title = title;
@@ -3824,7 +3999,7 @@
       const when = parseNaturalWhen(val('m-ev-when'));
       const date = (val('m-ev-date') || '').trim() || (when && when.date) || agendaSelected;
       if (!title) return focusInvalid('m-ev-title');
-      const payload = state.modalPayload;
+      const payload = modalState.payload;
       const existing = payload && payload.id ? (state.events || []).find(e => e.id === payload.id) : null;
       const color = (val('m-ev-color') || EVENT_COLORS[0]);
       if (existing) {
@@ -3859,7 +4034,7 @@
       if (!title && !body) return focusInvalid('m-note-title');
       const color = val('m-note-color') || EVENT_COLORS[0];
       const pinned = checked('m-note-pinned');
-      const payload = state.modalPayload;
+      const payload = modalState.payload;
       const existing = payload && payload.id ? (state.notes || []).find(n => n.id === payload.id) : null;
       const stamp = new Date().toLocaleDateString('fr-FR');
       if (existing) {
@@ -3938,10 +4113,23 @@
       const label = (val('m-tx-label') || '').trim();
       const amt = num('m-tx-amt');
       if (!label || !isFinite(amt) || amt === 0) return focusInvalid(!label ? 'm-tx-label' : 'm-tx-amt');
-      state.transactions.unshift({ id: 'tx_' + Date.now(), label, cat: (val('m-tx-cat') || '').trim() || 'Divers', amt, date: getShortDateLabel(), status: 'Effectué' });
-      const acc = state.financeAccounts.find(a => a.id === val('m-tx-acc')) || state.financeAccounts[0];
-      if (acc) acc.bal = Math.round((acc.bal + amt) * 100) / 100;
-      toast('Transaction ajoutée');
+      const cat = (val('m-tx-cat') || '').trim() || 'Divers';
+      const repeat = val('m-tx-repeat') || '';
+      const firstDate = (val('m-tx-date') || '').trim() || todayISO();
+      if (repeat) {
+        // Gabarit récurrent : la transaction n'est créée qu'à l'échéance.
+        state.recurringTx = state.recurringTx || [];
+        state.recurringTx.push({
+          id: 'rt_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+          label, cat, amt, repeat, date: firstDate
+        });
+        toast('Charge récurrente créée · première échéance le ' + shortDayLabel(firstDate));
+      } else {
+        state.transactions.unshift({ id: 'tx_' + Date.now(), label, cat, amt, date: getShortDateLabel(), status: 'Effectué' });
+        const acc = state.financeAccounts.find(a => a.id === val('m-tx-acc')) || state.financeAccounts[0];
+        if (acc) acc.bal = Math.round((acc.bal + amt) * 100) / 100;
+        toast('Transaction ajoutée');
+      }
     } else if (type === 'goal') {
       const name = (val('m-goal-name') || '').trim();
       const cur = Math.max(0, num('m-goal-cur') || 0), target = num('m-goal-tgt');
@@ -3984,25 +4172,50 @@
   }
 
   function closeModal() {
-    const returnFocus = state.modalReturnFocus;
-    state.modalOpen = null;
-    state.modalReturnFocus = null;
+    const focusKey = modalState.focusKey;
+    let returnFocus = modalState.returnFocus;
+    modalState.open = null;
+    modalState.returnFocus = null;
+    modalState.focusKey = null;
+    modalState.payload = null;
     const overlay = document.getElementById('modal-overlay');
     if (overlay) overlay.classList.remove('open');
     document.body.style.overflow = '';
+    // Le bouton qui a ouvert la modale a pu être remplacé par ce re-rendu :
+    // on recherche alors son équivalent.
+    if (!returnFocus || !document.contains(returnFocus)) {
+      returnFocus = findByFocusKey(focusKey);
+    }
     // Le focus revient au bouton qui a ouvert la modale ; à défaut, au
     // document, pour que les raccourcis clavier restent actifs.
+    let restored = null;
     if (returnFocus && typeof returnFocus.focus === 'function' && document.contains(returnFocus)) {
       try { returnFocus.focus({ preventScroll: true }); } catch (_) { /* ignoré */ }
       // `focus()` peut rester sans effet (le `<body>` n'est pas focusable par
       // défaut) : on ne quitte la fonction que si le focus a bien changé de
       // cible, sinon le focus resterait piégé dans la modale.
-      if (document.activeElement === returnFocus) return;
+      if (document.activeElement === returnFocus) restored = returnFocus;
     }
-    // Repli : le focus revient au document.
-    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-    if (document.body && document.body.focus) {
-      try { document.body.focus({ preventScroll: true }); } catch (_) { /* ignoré */ }
+    if (!restored) {
+      // Repli : le focus revient au document.
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      if (document.body && document.body.focus) {
+        try { document.body.focus({ preventScroll: true }); } catch (_) { /* ignoré */ }
+      }
+      restored = (returnFocus && document.contains(returnFocus)) ? returnFocus : null;
+    }
+    // Sécurité : une animation peut encore déplacer brièvement les cartes
+    // (GSAP mesure leur transformation avant de les animer), ce qui ferait
+    // perdre le focus. Si le focus est totalement perdu, on le rend au
+    // contrôle qui a ouvert la modale.
+    if (restored) {
+      setTimeout(() => {
+        const active = document.activeElement;
+        const lost = !active || active === document.body;
+        if (lost && document.contains(restored)) {
+          try { restored.focus({ preventScroll: true }); } catch (_) { /* ignoré */ }
+        }
+      }, 40);
     }
   }
 
@@ -4047,7 +4260,7 @@
    * dialogue déclarée `aria-modal="true"`.
    */
   function trapModalFocus(e) {
-    if (e.key !== 'Tab' || !state.modalOpen) return;
+    if (e.key !== 'Tab' || !modalState.open) return;
     const overlay = document.getElementById('modal-overlay');
     if (!overlay) return;
     const items = focusableWithin(overlay);
@@ -4433,6 +4646,8 @@
   hydrateFromLiveCache();
   render();
   initAmbientField();
+  // Les charges récurrentes dont l'échéance est passée sont enregistrées.
+  materializeRecurringTransactions();
 
   // Rafraîchissement automatique des services (silencieux : la démo reste
   // utilisable hors ligne avec les dernières valeurs connues).
@@ -4500,6 +4715,8 @@
     fetchLiveFx,
     focusableWithin,
     isVisibleElement,
-    trapModalFocus
+    trapModalFocus,
+    materializeRecurringTransactions,
+    recurringMonthlyTotal
   };
 })();
