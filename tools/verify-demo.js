@@ -798,6 +798,35 @@ async function main() {
       JSON.stringify(shared && shared.files && shared.files.map(f => f.name)));
     delete win.navigator.share;
 
+    // --- Accessibilité de la modale : focus piégé et focus restauré ---
+    await goto(win, doc, '#/overview');
+    const openSettingsBtn = doc.querySelector('#view-root [data-act="open-settings"]');
+    openSettingsBtn.focus();
+    click(win, openSettingsBtn);
+    await new Promise(r => setTimeout(r, 80));
+    ok(tag + 'a11y: the modal takes the focus',
+      doc.getElementById('modal-overlay').contains(doc.activeElement),
+      doc.activeElement && doc.activeElement.id);
+
+    const focusables = win.__dashboard.focusableWithin(doc.getElementById('modal-overlay'));
+    ok(tag + 'a11y: the modal exposes focusable elements', focusables.length >= 2, String(focusables.length));
+    const last = focusables[focusables.length - 1];
+    last.focus();
+    key(win, 'Tab');
+    ok(tag + 'a11y: Tab wraps to the first element of the modal',
+      focusables[0] === doc.activeElement,
+      doc.activeElement && (doc.activeElement.id || doc.activeElement.tagName));
+    key(win, 'Tab', { shiftKey: true });
+    ok(tag + 'a11y: Shift+Tab wraps to the last element of the modal',
+      last === doc.activeElement,
+      doc.activeElement && (doc.activeElement.id || doc.activeElement.tagName));
+
+    click(win, doc.querySelector('#modal-overlay [data-act="close-modal"]'));
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'a11y: the focus returns to the opening control',
+      doc.activeElement === openSettingsBtn,
+      doc.activeElement && (doc.activeElement.id || doc.activeElement.tagName));
+
     // --- Notes (bloc-notes local) ---
     await goto(win, doc, '#/notes');
     ok(tag + 'notes: the view renders', doc.querySelector('#view-root').textContent.includes('Notes'));

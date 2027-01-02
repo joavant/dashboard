@@ -3509,6 +3509,9 @@
   };
 
   function openModal(type, payload) {
+    // L'élément qui ouvre la modale est mémorisé : le focus y revient à la
+    // fermeture, pour ne pas perdre sa place au clavier.
+    if (!state.modalOpen) state.modalReturnFocus = document.activeElement || null;
     state.modalOpen = type;
     state.modalPayload = payload || null;
     const overlay = document.getElementById('modal-overlay');
@@ -3981,15 +3984,85 @@
   }
 
   function closeModal() {
+    const returnFocus = state.modalReturnFocus;
     state.modalOpen = null;
+    state.modalReturnFocus = null;
     const overlay = document.getElementById('modal-overlay');
     if (overlay) overlay.classList.remove('open');
     document.body.style.overflow = '';
-    // Le focus revient au document : les raccourcis clavier restent actifs
-    // juste après la fermeture d'une modale.
+    // Le focus revient au bouton qui a ouvert la modale ; à défaut, au
+    // document, pour que les raccourcis clavier restent actifs.
+    if (returnFocus && typeof returnFocus.focus === 'function' && document.contains(returnFocus)) {
+      try { returnFocus.focus({ preventScroll: true }); } catch (_) { /* ignoré */ }
+      // `focus()` peut rester sans effet (le `<body>` n'est pas focusable par
+      // défaut) : on ne quitte la fonction que si le focus a bien changé de
+      // cible, sinon le focus resterait piégé dans la modale.
+      if (document.activeElement === returnFocus) return;
+    }
+    // Repli : le focus revient au document.
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
     if (document.body && document.body.focus) {
       try { document.body.focus({ preventScroll: true }); } catch (_) { /* ignoré */ }
+    }
+  }
+
+  /**
+   * Un élément est-il réellement visible (donc focusable) ?
+   *
+   * On remonte la chaîne des ancêtres : un enfant d'un conteneur en
+   * `display: none` n'est pas focusable, même si son propre `display` est
+   * normal.
+   */
+  function isVisibleElement(el) {
+    if (!el || el.nodeType !== 1) return false;
+    if (el.hidden) return false;
+    if (el.getAttribute && el.getAttribute('aria-hidden') === 'true') return false;
+    if (el.disabled) return false;
+    let node = el;
+    while (node && node.nodeType === 1) {
+      let style = null;
+      try { style = window.getComputedStyle(node); } catch (_) { style = null; }
+      if (style) {
+        if (style.display === 'none') return false;
+        if (style.visibility === 'hidden') return false;
+      }
+      node = node.parentElement;
+    }
+    return true;
+  }
+
+  /**
+   * Éléments focusables d'un conteneur, dans l'ordre du document.
+   */
+  function focusableWithin(container) {
+    if (!container) return [];
+    const selector = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), ' +
+      'select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    return Array.from(container.querySelectorAll(selector)).filter(isVisibleElement);
+  }
+
+  /**
+   * Piège de focus : tant que la modale est ouverte, Tab et Maj+Tab
+   * restent dans la modale. C'est le comportement attendu d'une boîte de
+   * dialogue déclarée `aria-modal="true"`.
+   */
+  function trapModalFocus(e) {
+    if (e.key !== 'Tab' || !state.modalOpen) return;
+    const overlay = document.getElementById('modal-overlay');
+    if (!overlay) return;
+    const items = focusableWithin(overlay);
+    if (!items.length) { e.preventDefault(); return; }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || !overlay.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || !overlay.contains(active)) {
+      e.preventDefault();
+      first.focus();
     }
   }
   window.closeDashboardModal = closeModal;
@@ -4221,6 +4294,7 @@
       if (paletteOpen) { closePalette(); return; }
       if (modalOpen) { closeModal(); return; }
     }
+    trapModalFocus(e);
   });
 
   const palInput = document.getElementById('palette-input');
@@ -4423,6 +4497,9 @@
     relativeAge,
     fetchLiveCrypto,
     fetchLiveWeather,
-    fetchLiveFx
+    fetchLiveFx,
+    focusableWithin,
+    isVisibleElement,
+    trapModalFocus
   };
 })();

@@ -348,6 +348,11 @@ async function main() {
     key(win, 'Escape');
     await new Promise(r => setTimeout(r, 60));
     ok(tag + 'Escape closes the modal', !doc.getElementById('modal-overlay').classList.contains('open'));
+    // Régression : le focus ne doit pas rester piégé dans un champ de la
+    // modale fermée, sinon les raccourcis clavier sont ignorés ensuite.
+    const activeTag = doc.activeElement ? doc.activeElement.tagName : '';
+    ok(tag + 'the focus is not trapped in the closed modal',
+      activeTag !== 'INPUT' && activeTag !== 'TEXTAREA' && activeTag !== 'SELECT', activeTag);
 
     key(win, '3');
     await new Promise(r => setTimeout(r, 120));

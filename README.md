@@ -114,6 +114,9 @@ saturation, seul le voile change — la lisibilité n'est jamais sacrifiée.
 - **Portabilité des données** : export/import **JSON** (sauvegarde complète),
   export **CSV** (transactions, tâches), **import CSV** (transactions, tâches) et
   export/import **iCalendar (.ics)**.
+- **Accessibilité clavier** : la modale piège le focus (Tab et Maj+Tab y restent),
+  le focus revient au bouton qui l'a ouverte à la fermeture, et Échap ferme toujours
+  la fenêtre courante.
 - **Offline-first** : tout l'état vit dans `localStorage` (clé `liquid_dashboard_data_v2`),
   la coquille est servie depuis le cache, aucune donnée n'est envoyée à un serveur.
   Les **derniers cours, la météo et les taux de change réels** sont conservés à part
@@ -208,7 +211,7 @@ lib/
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/pages.yml` | job `verify-demo` (915 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/pages.yml` | job `verify-demo` (930 contrôles jsdom + 71 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
 | `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.
@@ -221,8 +224,8 @@ Tout est exécuté en CI à chaque push et sur chaque pull request :
 
 | Contrôle | Résultat |
 |---|---|
-| Harnais jsdom de la démo (`tools/verify-demo.js`) | **915/915** contrôles, 0 erreur console |
-| Harnais de parcours (`tools/verify-integration.js`) | **70/70** contrôles |
+| Harnais jsdom de la démo (`tools/verify-demo.js`) | **930/930** contrôles, 0 erreur console |
+| Harnais de parcours (`tools/verify-integration.js`) | **71/71** contrôles |
 | Test d'intégration du proxy (`tools/verify-proxy.mjs`) | **14/14** contrôles |
 | Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **41/41** contrôles |
 | Service workers (`tools/verify-service-worker.mjs`) | **30/30** contrôles |
