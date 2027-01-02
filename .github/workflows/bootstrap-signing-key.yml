@@ -67,6 +67,15 @@ jobs:
             -keypass "$PASSWORD" \
             -dname "CN=joavant.dashboard, OU=Dashboard Personnel, O=joavant, C=FR"
           base64 -w0 release-keystore.p12 > keystore.b64
+          # Fichier de description utilisé par Gradle (android/app/build.gradle.kts).
+          mkdir -p android
+          cat > android/key.properties <<PROPS
+          storePassword=$PASSWORD
+          keyPassword=$PASSWORD
+          keyAlias=joavant-dashboard
+          storeFile=release-keystore.p12
+          storeType=pkcs12
+          PROPS
           FINGERPRINT=$(keytool -list -v -keystore release-keystore.p12 \
             -storepass "$PASSWORD" -alias joavant-dashboard \
             | grep -i 'SHA256:' | head -1 | sed 's/^[[:space:]]*//')
@@ -105,7 +114,7 @@ jobs:
             release-keystore.p12
             keystore.b64
             android/key.properties
-          retention-days: 30
+          retention-days: 90
 
       - name: Report the manual fallback
         if: steps.store.outcome == 'failure'
