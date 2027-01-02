@@ -207,7 +207,9 @@ jobs:
           set -euo pipefail
           # Empreinte du certificat : elle doit rester stable d'une version à
           # l'autre, sinon le téléphone refuse la mise à jour.
-          FINGERPRINT=$(grep -i 'SHA-256' signature/apk-signature/signature.txt 2>/dev/null | head -1 | sed 's/^[[:space:]]*//' || true)
+          # `download-artifact@v4` extrait le contenu directement dans `path`
+          # : les deux emplacements possibles sont lus.
+          FINGERPRINT=$(cat signature/signature.txt signature/apk-signature/signature.txt 2>/dev/null | grep -i 'SHA-256' | head -1 | sed 's/^[[:space:]]*//' || true)
           if [ -z "$FINGERPRINT" ]; then
             FINGERPRINT='(empreinte non disponible)'
           fi
