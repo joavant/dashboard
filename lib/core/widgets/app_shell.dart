@@ -332,9 +332,12 @@ void _openCommandSheet(BuildContext context) {
             final parsed = needle.isEmpty || isNavigation ? null : parseCapture(query);
 
             Future<void> capture() async {
+              // Le messager est capturé avant l'attente : le contexte ne doit
+              // pas être utilisé après un gap asynchrone.
+              final messenger = ScaffoldMessenger.maybeOf(host);
               final item = await notifier.captureQuick(query);
               Navigator.pop(ctx);
-              showToast(host, 'Capturé : ${item.title}');
+              _showToast(messenger, 'Capturé : ${item.title}');
             }
 
             return Column(
@@ -386,6 +389,22 @@ void _openCommandSheet(BuildContext context) {
           },
         );
       },
+    ),
+  );
+}
+
+/// Affiche un message temporaire (même rendu que `showToast`, mais sans
+/// contexte : utilisé après la fermeture de la feuille de commande).
+void _showToast(ScaffoldMessengerState? messenger, String message) {
+  messenger?.hideCurrentSnackBar();
+  messenger?.showSnackBar(
+    SnackBar(
+      content: Row(children: [
+        const Icon(Icons.check_circle_outline, size: 17, color: GlassTokens.ok),
+        const SizedBox(width: 9),
+        Expanded(child: Text(message)),
+      ]),
+      duration: const Duration(seconds: 2),
     ),
   );
 }

@@ -1,13 +1,13 @@
-/// Élément unifié : tout ce que l'utilisateur doit faire, quelle que soit sa
-/// provenance (tâche, rendez-vous, facture, document, habitude…).
-///
-/// C'est le socle du tableau de bord « tout-en-un » : les modules restent des
-/// *sources*, plus des silos. Chaque élément porte de quoi le planificateur
-/// peut le ranger (priorité, durée, énergie, contexte) et le replacer dans le
-/// temps.
-///
-/// Les enums sont stockés en base par leur nom (`name`) : ajouter une valeur
-/// ne casse pas les données existantes.
+// Élément unifié : tout ce que l'utilisateur doit faire, quelle que soit sa
+// provenance (tâche, rendez-vous, facture, document, habitude…).
+//
+// C'est le socle du tableau de bord « tout-en-un » : les modules restent des
+// *sources*, plus des silos. Chaque élément porte de quoi le planificateur
+// peut le ranger (priorité, durée, énergie, contexte) et le replacer dans le
+// temps.
+//
+// Les enums sont stockés en base par leur nom (`name`) : ajouter une valeur
+// ne casse pas les données existantes.
 
 /// Nature de l'élément.
 enum ItemKind {

@@ -96,7 +96,9 @@ Item itemFromHomework(PronoteHomework homework, {DateTime? now}) => Item(
 /// Liste unifiée : modules + éléments capturés.
 ///
 /// L'ordre est stable : d'abord les éléments capturés (les plus récents),
-/// puis les tâches, puis les devoirs.
+/// puis les tâches, puis les devoirs. Les éléments déjà terminés sont
+/// projetés **avec leur statut** : la projection est fidèle à la source, le
+/// planificateur ignore ensuite tout ce qui n'est plus ouvert.
 List<Item> buildUnifiedItems({
   required List<Task> tasks,
   required List<PronoteHomework> homework,
@@ -107,7 +109,7 @@ List<Item> buildUnifiedItems({
   return [
     ...items,
     ...tasks.map((t) => itemFromTask(t, now: reference)),
-    ...homework.where((h) => !h.done).map((h) => itemFromHomework(h, now: reference)),
+    ...homework.map((h) => itemFromHomework(h, now: reference)),
   ];
 }
 

@@ -84,7 +84,7 @@ ParsedCapture parseCapture(String input, {DateTime? now}) {
     if (m == null) return '';
     final value = m.group(0) ?? '';
     matched.add(value.trim());
-    text = text.substring(0, m.start) + ' ' + text.substring(m.end);
+    text = '${text.substring(0, m.start)} ${text.substring(m.end)}';
     return value.trim();
   }
 
@@ -332,5 +332,5 @@ String _cleanTitle(String raw) {
   // Un mot de liaison isolé (« à », « de ») au début n'apporte rien.
   title = title.replaceFirst(RegExp(r'^(à|de|le|la|les|du|des|pour|avec)\s+', caseSensitive: false), '');
   if (title.isEmpty) return 'Nouvelle tâche';
-  return title[0].toUpperCase() + title.substring(1);
+  return '${title[0].toUpperCase()}${title.substring(1)}';
 }

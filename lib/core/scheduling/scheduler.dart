@@ -417,8 +417,10 @@ SchedulePlan buildSchedule({
 /// Comparaison globale des éléments : heure préférée d'abord, puis priorité,
 /// échéance, ancienneté.
 int _compare(Item a, Item b) {
-  final byPreferred = _hasPreferred(b).compareTo(_hasPreferred(a));
-  if (byPreferred != 0) return byPreferred;
+  // Les éléments ayant une heure réservée passent d'abord.
+  final aPreferred = _hasPreferred(a);
+  final bPreferred = _hasPreferred(b);
+  if (aPreferred != bPreferred) return aPreferred ? -1 : 1;
   final byRank = a.priorityRank.compareTo(b.priorityRank);
   if (byRank != 0) return byRank;
   // Échéance la plus proche d'abord : ce qui doit être fait aujourd'hui

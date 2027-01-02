@@ -99,11 +99,14 @@ void main() {
         now: _now,
       );
 
-      expect(items.length, 3);
-      expect(items.map((i) => i.id), containsAll(['task:t1', 'pronote:h1', 'cap-1']));
-      // Les éléments terminés ne sont pas projetés.
-      expect(items.any((i) => i.id == 'task:t2'), isFalse);
-      expect(items.any((i) => i.id == 'pronote:h2'), isFalse);
+      expect(items.length, 5);
+      expect(
+          items.map((i) => i.id),
+          containsAll(['task:t1', 'task:t2', 'pronote:h1', 'pronote:h2', 'cap-1']));
+      // Les éléments terminés sont projetés, mais marqués comme tels.
+      expect(items.firstWhere((i) => i.id == 'task:t2').status, ItemStatus.done);
+      expect(items.firstWhere((i) => i.id == 'pronote:h2').status, ItemStatus.done);
+      expect(items.firstWhere((i) => i.id == 'task:t1').status, ItemStatus.todo);
       // La provenance est conservée.
       final task = items.firstWhere((i) => i.id == 'task:t1');
       expect(task.source, kSourceTasks);
