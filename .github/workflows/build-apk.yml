@@ -105,12 +105,23 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
-          set -o pipefail
+          set +e
           APK=build/app/outputs/flutter-apk/app-release.apk
-          APKSIGNER=$(ls "$ANDROID_SDK_ROOT"/build-tools/*/apksigner | tail -1)
           {
             echo "Certificat de signature de l'APK :"
-            "$APKSIGNER" verify --print-certs "$APK" | grep -Ei 'Signer #1 certificate (DN|SHA-256)' || true
+            if [ ! -f "$APK" ]; then
+              echo "(APK introuvable : $APK)"
+            else
+              APKSIGNER=$(ls "${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"/build-tools/*/apksigner 2>/dev/null | tail -1)
+              echo "apksigner : ${APKSIGNER:-<introuvable>}"
+              if [ -n "$APKSIGNER" ]; then
+                "$APKSIGNER" verify --print-certs "$APK" > apksigner.txt 2>&1
+                echo "code de sortie d'apksigner : $?"
+                grep -Ei 'certificate (DN|SHA-256)' apksigner.txt || echo "(apksigner n'a renvoyé aucun certificat)"
+              fi
+              echo "--- keytool (certificat du signataire) ---"
+              keytool -printcert -jarfile "$APK" 2>&1 | grep -E 'Owner:|SHA256:|Valid from:' || echo "(keytool n'a renvoyé aucun certificat)"
+            fi
           } 2>&1 | tee signature.txt
 
       # Les rapports sont publiés dans la PR : consultables sans accès aux
