@@ -150,10 +150,10 @@ async function main() {
     ok(tag + 'no load/console errors', errors.length === 0, errors.join(' | '));
     ok(tag + 'THREE and GSAP loaded locally', !!win.THREE && !!win.gsap);
     const navIcons = doc.querySelectorAll('.sidebar nav [data-view] .icon');
-    ok(tag + 'all 7 sidebar nav items have vector icons', navIcons.length === 7, 'icons=' + navIcons.length);
+    ok(tag + 'all 8 sidebar nav items have vector icons', navIcons.length === 8, 'icons=' + navIcons.length);
     ok(tag + 'no uniform .dot bullets in sidebar', doc.querySelectorAll('.sidebar .dot').length === 0);
     const dockLabels = [...doc.querySelectorAll('.dock .nav-item span')].map(s => s.textContent);
-    ok(tag + 'full dock labels (no Cal/Fin truncation)', dockLabels.join(',') === 'Accueil,Agenda,Tâches,Calories,Crypto,Pronote,Finances', dockLabels.join(','));
+    ok(tag + 'full dock labels (no Cal/Fin truncation)', dockLabels.join(',') === 'Accueil,Agenda,Tâches,Calories,Crypto,Pronote,Finances,Notes', dockLabels.join(','));
 
     // CSS exact spec
     const css = fs.readFileSync(path.join(ROOT, entry.startsWith('web-assets') ? 'web-assets/styles/main.css' : 'web-assets/styles/main.css'), 'utf8');
@@ -164,7 +164,7 @@ async function main() {
     ok(tag + 'no text-overflow ellipsis on grade subject', !/grade-bar[^{]*\{[^}]*text-overflow/.test(css) && !/text-overflow:\s*ellipsis/.test(css));
 
     // Views
-    const views = ['', 'tasks', 'calories', 'crypto', 'pronote', 'finance', 'agenda'];
+    const views = ['', 'tasks', 'calories', 'crypto', 'pronote', 'finance', 'agenda', 'notes'];
     for (const v of views) {
       await goto(win, doc, '#/' + v);
       const cards = doc.querySelectorAll('#view-root .card, #view-root .kcol').length;
@@ -729,6 +729,97 @@ async function main() {
       JSON.stringify(shared && shared.files && shared.files.map(f => f.name)));
     delete win.navigator.share;
 
+    // --- Notes (bloc-notes local) ---
+    await goto(win, doc, '#/notes');
+    ok(tag + 'notes: the view renders', doc.querySelector('#view-root').textContent.includes('Notes'));
+    const noteCards = doc.querySelectorAll('#view-root .note-card');
+    ok(tag + 'notes: the demo ships notes', noteCards.length >= 3, String(noteCards.length));
+    ok(tag + 'notes: the navigation entry exists',
+      !!doc.querySelector('[data-view="notes"]'), '');
+    ok(tag + 'notes: the search field exists', !!doc.getElementById('notes-search'));
+
+    // La recherche filtre la grille sans recharger la vue entière.
+    const search = doc.getElementById('notes-search');
+    setVal(win, search, 'Recettes');
+    search.dispatchEvent(new win.Event('input', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'notes: the search filters the grid',
+      doc.querySelectorAll('#view-root .note-card').length === 1,
+      String(doc.querySelectorAll('#view-root .note-card').length));
+    ok(tag + 'notes: the search keeps the field focused',
+      doc.getElementById('notes-search') === search);
+    setVal(win, search, '');
+    search.dispatchEvent(new win.Event('input', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'notes: clearing the search restores every note',
+      doc.querySelectorAll('#view-root .note-card').length >= 3,
+      String(doc.querySelectorAll('#view-root .note-card').length));
+
+    // Création d'une note.
+    const notesBefore = win.__dashboard.getState().notes.length;
+    click(win, doc.querySelector('#view-root [data-act="open-new-note"]'));
+    await new Promise(r => setTimeout(r, 80));
+    ok(tag + 'notes: the note form opens', !!doc.getElementById('m-note-title'));
+    setVal(win, doc.getElementById('m-note-title'), 'Note du harnais');
+    setVal(win, doc.getElementById('m-note-body'), 'Contenu de la note');
+    click(win, doc.getElementById('modal-submit'));
+    await new Promise(r => setTimeout(r, 80));
+    const notesState = win.__dashboard.getState().notes;
+    ok(tag + 'notes: the note is created', notesState.length === notesBefore + 1,
+      String(notesState.length));
+    const created = notesState.find(n => n.title === 'Note du harnais');
+    ok(tag + 'notes: the note keeps its content', created && created.body === 'Contenu de la note',
+      JSON.stringify(created));
+
+    // Épinglage.
+    click(win, doc.querySelector('#view-root [data-act="pin-note"][data-id="' + created.id + '"]'));
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'notes: the note is pinned',
+      win.__dashboard.getState().notes.find(n => n.id === created.id).pinned === true);
+
+    // Modification.
+    click(win, doc.querySelector('#view-root [data-act="edit-note"][data-id="' + created.id + '"]'));
+    await new Promise(r => setTimeout(r, 80));
+    setVal(win, doc.getElementById('m-note-title'), 'Note modifiée');
+    click(win, doc.getElementById('modal-submit'));
+    await new Promise(r => setTimeout(r, 80));
+    ok(tag + 'notes: the note is updated',
+      win.__dashboard.getState().notes.find(n => n.id === created.id).title === 'Note modifiée');
+
+    // Suppression annulable.
+    click(win, doc.querySelector('#view-root [data-act="del-note"][data-id="' + created.id + '"]'));
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'notes: the note is deleted',
+      !win.__dashboard.getState().notes.some(n => n.id === created.id));
+    const undoNote = doc.querySelector('#toasts .toast-action');
+    ok(tag + 'notes: the deletion can be undone', !!undoNote);
+    if (undoNote) {
+      undoNote.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+      await new Promise(r => setTimeout(r, 60));
+    }
+    ok(tag + 'notes: the note is restored',
+      win.__dashboard.getState().notes.some(n => n.id === created.id));
+
+    // Export Markdown.
+    const md = win.__dashboard.buildNotesMarkdown();
+    ok(tag + 'notes: the Markdown export has a title', md.startsWith('# Notes'), md.slice(0, 40));
+    ok(tag + 'notes: the Markdown export lists the notes',
+      md.includes('### Identifiants & liens'), md.slice(0, 120));
+    ok(tag + 'notes: the Markdown export separates pinned notes',
+      md.includes('## Épinglées') && md.includes('## Notes'), md.slice(0, 200));
+
+    // La palette trouve les notes.
+    key(win, 'k', true);
+    await new Promise(r => setTimeout(r, 60));
+    const palInput = doc.getElementById('palette-input');
+    setVal(win, palInput, 'Recettes');
+    palInput.dispatchEvent(new win.Event('input', { bubbles: true }));
+    await new Promise(r => setTimeout(r, 60));
+    ok(tag + 'notes: the palette finds the notes',
+      doc.querySelector('#palette-results').textContent.includes('Recettes'),
+      doc.querySelector('#palette-results').textContent.slice(0, 120));
+    key(win, 'Escape');
+
     // --- PWA (application web installable) ---
     const manifestLink = doc.querySelector('link[rel="manifest"]');
     ok(tag + 'manifest linked', !!manifestLink);
@@ -772,7 +863,7 @@ async function main() {
       .map(m => m[1].trim().split('\n').pop());
     ok(tag + 'no fixed pixel width above 480px (anti overflow)', bigWidths.length === 0, bigWidths.join(' | '));
 
-    // Cohérence des 6 vues : même structure (cards + titres h2 + toolbar)
+    // Cohérence des vues : même structure (cards + titres h2 + toolbar)
     for (const v of views) {
       await goto(win, doc, '#/' + v);
       const root = doc.getElementById('view-root');

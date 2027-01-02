@@ -23,6 +23,9 @@
     up: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="18 15 12 9 6 15"/></svg>',
     down: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>',
     cal: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+    pin: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.8V4h6v6.8l2.5 3.2H6.5z"/></svg>',
+    unpin: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.8V4h6v6.8l2.5 3.2H6.5z"/><line x1="3" y1="3" x2="21" y2="21"/></svg>',
+    note: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6M9 17h4"/></svg>',
     water: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.5C9 7 5 10.8 5 14.5a7 7 0 0 0 14 0c0-3.7-4-7.5-7-12z"/></svg>',
     lock: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>',
     sun: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
@@ -311,6 +314,11 @@
       { id: 't10', title: 'Relevé de compte bancaire', due: 'Dans 5 jours', date: isoDate(addDays(new Date(), 5)), prio: 'low', tag: 'Finance', status: 'todo', repeat: 'monthly' }
     ],
     events: defaultEvents(),
+    notes: [
+      { id: 'n1', title: 'Identifiants & liens', body: 'Pronote : demo.index-education.net\nProxy local : http://localhost:8787/pronote\nWallet crypto : 1BTC · 2,4ETH · 18,5SOL', color: '#A78BFA', pinned: true, createdAt: 'Aujourd’hui', updatedAt: 'Aujourd’hui' },
+      { id: 'n2', title: 'Idées de projets', body: '• Tableau de bord de glycémie (capteur Xiaomi)\n• Suivi de remboursement des notes de frais\n• Automatiser le rapport de lecture', color: '#60A5FA', pinned: false, createdAt: 'Hier', updatedAt: 'Hier' },
+      { id: 'n3', title: 'Recettes rapides', body: 'Pâtes : 180 g de coquillettes, 2 œufs, crème, parmesan\nPoêle 12 minutes, assaisonnement au piment.', color: '#34D399', pinned: false, createdAt: 'Il y a 3 jours', updatedAt: 'Il y a 3 jours' }
+    ],
     meals: [
       { id: 'm1', type: 'Petit-déjeuner', name: 'Flocons d’avoine, banane & lait d’amande', kcal: 430, p: 18, c: 68, f: 9 },
       { id: 'm2', type: 'Déjeuner', name: 'Poulet grillé, quinoa & légumes rôtis', kcal: 620, p: 48, c: 54, f: 16 },
@@ -396,7 +404,7 @@
     const s = Object.assign({}, clone(DEFAULT_STATE), parsed || {});
     ['tasks', 'meals', 'cryptoPositions', 'financeAccounts', 'transactions',
       'savingsGoals', 'pronoteSchedule', 'pronoteHomework', 'pronoteGrades',
-      'events'].forEach(k => {
+      'events', 'notes'].forEach(k => {
       if (!Array.isArray(s[k])) s[k] = clone(DEFAULT_STATE[k]);
     });
     s.cryptoPositions.forEach(p => {
@@ -739,8 +747,33 @@
             </div>
           `).join('') : '<div class="empty">Aucun événement aujourd\'hui</div>'}
         </div>
+
+        <div class="card glass">
+          <div class="card-head">
+            <h2>Notes</h2>
+            <a href="#/notes" class="btn sm ghost">Détail</a>
+          </div>
+          ${overviewNotes().length ? overviewNotes().map(n => `
+            <div class="rowitem">
+              <span class="agenda-dot" style="background:${escapeHtml(n.color || '#A78BFA')}"></span>
+              <div class="grow">
+                <div class="t1">${escapeHtml(n.title || 'Sans titre')}${n.pinned ? ' <span class="note-pin-inline">' + ICONS.pin + '</span>' : ''}</div>
+                <div class="t2"><span>${escapeHtml(notePreview(n.body, 1).split('\n')[0].slice(0, 60))}</span></div>
+              </div>
+            </div>
+          `).join('') : '<div class="empty">Aucune note pour l’instant</div>'}
+        </div>
       </div>
     `;
+  }
+
+  /** Aperçu rapide des notes sur la vue d'ensemble : les épinglées d'abord. */
+  function overviewNotes() {
+    return (state.notes || [])
+      .filter(n => n && (n.title || n.body))
+      .slice()
+      .sort((a, b) => (!!b.pinned ? 1 : 0) - (!!a.pinned ? 1 : 0))
+      .slice(0, 4);
   }
 
   /** Événements du jour : rendez-vous, cours, devoirs et repas, fusionnés et triés. */
@@ -1989,6 +2022,107 @@
     </div>`;
   }
 
+  // --- 8. NOTES (bloc-notes local) ---------------------------------------
+
+  /** Notes filtrées par la recherche courante, épinglées en premier. */
+  function filteredNotes() {
+    const query = String(state.notesQuery || '').trim().toLowerCase();
+    const list = (state.notes || []).filter(n => n && (n.title || n.body));
+    const matching = query
+      ? list.filter(n => (String(n.title) + ' ' + String(n.body)).toLowerCase().includes(query))
+      : list;
+    return matching.slice().sort((a, b) => {
+      if (!!b.pinned !== !!a.pinned) return b.pinned ? 1 : -1;
+      return String(b.updatedAt || '').localeCompare(String(a.updatedAt || ''));
+    });
+  }
+
+  /** Extrait un aperçu textuel d'une note (premières lignes non vides). */
+  function notePreview(body, max) {
+    const lines = String(body || '').split('\n').map(l => l.trim()).filter(Boolean);
+    const limit = max || 4;
+    const shown = lines.slice(0, limit).join('\n');
+    return lines.length > limit ? shown + '\n…' : shown;
+  }
+
+  /** Carte d'une note (utilisée par la vue et par le rechargement de la grille). */
+  function noteCard(n) {
+    return `<article class="note-card glass" data-id="${escapeHtml(n.id)}" style="--note-color:${escapeHtml(n.color || EVENT_COLORS[0])}">
+        <header class="note-head">
+          <h3 class="note-title">${escapeHtml(n.title || 'Sans titre')}</h3>
+          ${n.pinned ? `<span class="note-pin" title="Épinglée" aria-label="Épinglée">${ICONS.pin}</span>` : ''}
+        </header>
+        <p class="note-body">${escapeHtml(notePreview(n.body))}</p>
+        <footer class="note-foot">
+          <span class="note-date">${escapeHtml(n.updatedAt || n.createdAt || '')}</span>
+          <div class="note-actions">
+            <button class="icon-btn" data-act="pin-note" data-id="${escapeHtml(n.id)}" title="${n.pinned ? 'Désépingler' : 'Épingler'}" aria-label="${n.pinned ? 'Désépingler' : 'Épingler'} la note">${n.pinned ? ICONS.pin : ICONS.unpin}</button>
+            <button class="icon-btn" data-act="edit-note" data-id="${escapeHtml(n.id)}" title="Modifier" aria-label="Modifier la note">${ICONS.edit}</button>
+            <button class="icon-btn" data-act="del-note" data-id="${escapeHtml(n.id)}" title="Supprimer" aria-label="Supprimer la note">${ICONS.trash}</button>
+          </div>
+        </footer>
+      </article>`;
+  }
+
+  /** Contenu des deux grilles de notes (épinglées puis autres). */
+  function notesGridHtml() {
+    const notes = filteredNotes();
+    const pinned = notes.filter(n => n.pinned);
+    const others = notes.filter(n => !n.pinned);
+    const pinnedBlock = pinned.length ? `
+        <div class="card glass" style="margin-bottom:14px;">
+          <div class="card-head"><h2>Épinglées</h2><span class="chip">${pinned.length}</span></div>
+          <div class="note-grid">${pinned.map(noteCard).join('')}</div>
+        </div>` : '';
+    const othersBlock = `
+        <div class="card glass">
+          <div class="card-head"><h2>${pinned.length ? 'Autres notes' : 'Toutes les notes'}</h2><span class="chip">${others.length}</span></div>
+          ${others.length
+            ? `<div class="note-grid">${others.map(noteCard).join('')}</div>`
+            : '<div class="empty">Aucune note pour l’instant — cliquez sur « Nouvelle note » pour commencer.</div>'}
+        </div>`;
+    return { pinnedBlock, othersBlock, total: notes.length };
+  }
+
+  /** Recharge la grille à la frappe, sans reconstruire toute la vue. */
+  function refreshNotesGrid() {
+    const pinnedHost = document.getElementById('notes-pinned-host');
+    const othersHost = document.getElementById('notes-others-host');
+    if (!pinnedHost || !othersHost) return;
+    const { pinnedBlock, othersBlock, total } = notesGridHtml();
+    pinnedHost.innerHTML = pinnedBlock;
+    othersHost.innerHTML = othersBlock;
+    const counter = document.getElementById('notes-count');
+    if (counter) {
+      const query = String(state.notesQuery || '').trim();
+      counter.textContent = total + ' note' + (total > 1 ? 's' : '') +
+        (query ? ' pour « ' + query + ' »' : '') + ' · tout reste dans ce navigateur';
+    }
+  }
+
+  function renderNotes() {
+    const query = state.notesQuery || '';
+    const { pinnedBlock, othersBlock } = notesGridHtml();
+    return `
+      <div class="card glass" style="margin-bottom:14px;">
+        <div class="card-head" style="margin-bottom:14px;">
+          <div>
+            <h2>Notes</h2>
+            <div id="notes-count" style="font-size:12.5px;color:var(--text-3);margin-top:2px;">${filteredNotes().length} note${filteredNotes().length > 1 ? 's' : ''}${query ? ` pour « ${escapeHtml(query)} »` : ''} · tout reste dans ce navigateur</div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input class="input" id="notes-search" type="search" placeholder="Rechercher dans les notes…" value="${escapeHtml(query)}" aria-label="Rechercher dans les notes" style="min-width:200px">
+            <button class="btn ghost" data-act="export-notes-md" type="button">${ICONS.download} Markdown</button>
+            <button class="btn primary" data-act="open-new-note" type="button">${ICONS.plus} Nouvelle note</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="notes-pinned-host">${pinnedBlock}</div>
+      <div id="notes-others-host">${othersBlock}</div>
+    `;
+  }
+
   // --- 7. AGENDA (calendrier mensuel) ------------------------------------
   let agendaCursor = (() => { const n = new Date(); return { y: n.getFullYear(), m: n.getMonth() }; })();
   let agendaSelected = todayISO();
@@ -2489,6 +2623,47 @@
     reader.readAsText(file);
   }
 
+  /** Construit le contenu Markdown de toutes les notes (export portable). */
+  function buildNotesMarkdown() {
+    const notes = (state.notes || []).filter(n => n && (n.title || n.body));
+    const lines = ['# Notes — Dashboard Liquid Glass', '', '_Exporté le ' + new Date().toLocaleDateString('fr-FR') + '_', ''];
+    if (!notes.length) {
+      lines.push('_Aucune note._');
+      return lines.join('\n');
+    }
+    const pinned = notes.filter(n => n.pinned);
+    const others = notes.filter(n => !n.pinned);
+    const section = (title, list) => {
+      if (!list.length) return;
+      lines.push('## ' + title, '');
+      list.forEach(n => {
+        lines.push('### ' + (n.title || 'Sans titre'));
+        const meta = [];
+        if (n.updatedAt || n.createdAt) meta.push('Modifiée : ' + (n.updatedAt || n.createdAt));
+        if (n.pinned) meta.push('épinglée');
+        if (meta.length) lines.push('_' + meta.join(' · ') + '_', '');
+        if (n.body) lines.push(n.body, '');
+      });
+    };
+    section('Épinglées', pinned);
+    section('Notes', others);
+    return lines.join('\n');
+  }
+
+  /** Export des notes au format Markdown (téléchargé par le navigateur). */
+  function exportNotesMarkdown() {
+    const blob = new Blob([buildNotesMarkdown()], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'notes-dashboard-' + todayISO() + '.md';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast('Notes exportées (.md)');
+  }
+
   /** Construit le contenu iCalendar (.ics) à partir des événements. */
   function buildICS() {
     const pad = n => String(n).padStart(2, '0');
@@ -2536,7 +2711,7 @@
   }
 
   // --- Router & Page Controller ---
-  const views = { overview: renderOverview, finance: renderFinance, crypto: renderCrypto, calories: renderCalories, pronote: renderPronote, tasks: renderTasks, agenda: renderAgenda };
+  const views = { overview: renderOverview, finance: renderFinance, crypto: renderCrypto, calories: renderCalories, pronote: renderPronote, tasks: renderTasks, agenda: renderAgenda, notes: renderNotes };
   let currentView = null;
 
   function getCurrentView() {
@@ -2866,6 +3041,35 @@
     if (b) { exportTasksCSV(); return; }
     b = act('import-tasks-csv');
     if (b) { const input = document.getElementById('import-tasks-csv-file'); if (input) input.click(); return; }
+    b = act('open-new-note');
+    if (b) { openModal('note'); return; }
+    b = act('edit-note');
+    if (b) { openModal('note', { id: b.dataset.id }); return; }
+    b = act('pin-note');
+    if (b) {
+      const note = (state.notes || []).find(n => n.id === b.dataset.id);
+      if (note) {
+        note.pinned = !note.pinned;
+        note.updatedAt = new Date().toLocaleDateString('fr-FR');
+        saveState(); render({ animate: false });
+        toast(note.pinned ? 'Note épinglée' : 'Note désépinglée');
+      }
+      return;
+    }
+    b = act('del-note');
+    if (b) {
+      const removed = (state.notes || []).find(n => n.id === b.dataset.id);
+      state.notes = (state.notes || []).filter(n => n.id !== b.dataset.id);
+      saveState(); closeModal(); render({ animate: false });
+      undoToast('Note supprimée', () => {
+        if (!removed || (state.notes || []).some(n => n.id === removed.id)) return;
+        state.notes = [removed].concat(state.notes || []);
+        saveState(); render({ animate: false });
+      });
+      return;
+    }
+    b = act('export-notes-md');
+    if (b) { exportNotesMarkdown(); return; }
     b = act('install-app');
     if (b) { promptInstall(); return; }
     b = act('share-agenda');
@@ -3154,7 +3358,8 @@
   const MODAL_TITLES = {
     task: 'Nouvelle Tâche', meal: 'Ajouter un aliment / repas', tx: 'Nouvelle Transaction',
     goal: 'Nouvel Objectif d’épargne', hw: 'Nouveau Devoir Pronote', crypto: 'Ajouter une position Crypto',
-    pronote: 'Connexion Pronote', settings: 'Réglages', event: 'Nouvel événement'
+    pronote: 'Connexion Pronote', settings: 'Réglages', event: 'Nouvel événement',
+    note: 'Nouvelle Note'
   };
 
   function openModal(type, payload) {
@@ -3169,6 +3374,9 @@
       : null;
     const editingEvent = type === 'event' && payload && payload.id
       ? (state.events || []).find(e => e.id === payload.id)
+      : null;
+    const editingNote = type === 'note' && payload && payload.id
+      ? (state.notes || []).find(n => n.id === payload.id)
       : null;
 
     const fields = {
@@ -3257,6 +3465,18 @@
           <input type="hidden" id="m-ev-color" value="${escapeHtml(editingEvent ? (editingEvent.color || EVENT_COLORS[0]) : EVENT_COLORS[0])}">
         </div>
         ${editingEvent ? `<div class="card-foot-row" style="margin-top:6px"><span>Créé le ${escapeHtml(editingEvent.createdAt || '—')}</span><button class="btn sm ghost" data-act="del-event" data-id="${escapeHtml(editingEvent.id)}" type="button">${ICONS.trash} Supprimer</button></div>` : ''}`,
+      note: `
+        <div><label class="flabel" for="m-note-title">Titre</label><input class="input" id="m-note-title" placeholder="Ex: Liste de courses" value="${escapeHtml(editingNote ? editingNote.title : '')}" autofocus></div>
+        <div><label class="flabel" for="m-note-body">Contenu</label><textarea class="input" id="m-note-body" rows="7" placeholder="Texte de la note…">${escapeHtml(editingNote ? editingNote.body : '')}</textarea></div>
+        <div class="frow">
+          <div><label class="flabel" for="m-note-color">Couleur</label>
+            <select class="input" id="m-note-color">${EVENT_COLORS.map(c => `<option value="${c}" ${(editingNote && editingNote.color) === c ? 'selected' : ''}>${c}</option>`).join('')}</select>
+          </div>
+          <div><label class="flabel" for="m-note-pinned">Épinglage</label>
+            <label class="switch"><input type="checkbox" id="m-note-pinned" ${editingNote && editingNote.pinned ? 'checked' : ''}><span class="switch-track"></span><span>Épingler en haut</span></label>
+          </div>
+        </div>
+        ${editingNote ? `<div class="card-foot-row" style="margin-top:6px"><span>Modifiée le ${escapeHtml(editingNote.updatedAt || '—')}</span><button class="btn sm ghost" data-act="del-note" data-id="${escapeHtml(editingNote.id)}" type="button">${ICONS.trash} Supprimer</button></div>` : ''}`,
       settings: `
         <div class="settings-group">
           <h4 class="settings-title">Données en direct</h4>
@@ -3347,6 +3567,7 @@
     };
     const submitLabel = {
       task: editingTask ? 'Enregistrer les modifications' : 'Enregistrer',
+      note: editingNote ? 'Enregistrer les modifications' : 'Créer la note',
       meal: 'Ajouter au journal', tx: 'Enregistrer', goal: 'Créer', hw: 'Ajouter',
       crypto: "Ajouter l'actif", pronote: 'Se connecter', settings: 'Appliquer',
       event: editingEvent ? 'Enregistrer les modifications' : 'Ajouter'
@@ -3481,6 +3702,38 @@
       agendaSelected = date;
       const parsed = parseISO(date);
       if (parsed) { agendaCursor = { y: parsed.getFullYear(), m: parsed.getMonth() }; }
+    } else if (type === 'note') {
+      const title = (val('m-note-title') || '').trim();
+      const body = (val('m-note-body') || '').trim();
+      if (!title && !body) return focusInvalid('m-note-title');
+      const color = val('m-note-color') || EVENT_COLORS[0];
+      const pinned = checked('m-note-pinned');
+      const payload = state.modalPayload;
+      const existing = payload && payload.id ? (state.notes || []).find(n => n.id === payload.id) : null;
+      const stamp = new Date().toLocaleDateString('fr-FR');
+      if (existing) {
+        existing.title = title || 'Sans titre';
+        existing.body = body;
+        existing.color = color;
+        existing.pinned = pinned;
+        existing.updatedAt = stamp;
+        toast('Note mise à jour');
+      } else {
+        state.notes = state.notes || [];
+        state.notes.unshift({
+          id: 'n_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+          title: title || 'Sans titre',
+          body,
+          color,
+          pinned,
+          createdAt: stamp,
+          updatedAt: stamp
+        });
+        toast('Note créée');
+      }
+      saveState();
+      closeModal();
+      render({ animate: false });
     } else if (type === 'settings') {
       state.settings.cryptoLive = !!checked('m-set-crypto');
       state.settings.weatherLive = !!checked('m-set-weather');
@@ -3602,6 +3855,7 @@
     { label: 'Crypto & Valorisation Portefeuille', hint: 'Navigation', k: 'G K', act: () => navigateTo('crypto') },
     { label: 'Pronote (Emploi du temps & Devoirs)', hint: 'Navigation', k: 'G P', act: () => navigateTo('pronote') },
     { label: 'Finance & Gestion Budgétaire', hint: 'Navigation', k: 'G F', act: () => navigateTo('finance') },
+    { label: 'Notes (Bloc-notes local)', hint: 'Navigation', k: 'G N', act: () => navigateTo('notes') },
     { label: 'Créer une nouvelle tâche', hint: 'Action', k: 'N T', act: () => openModal('task') },
     { label: 'Boire un verre d’eau (250 ml)', hint: 'Action', k: 'W', act: () => { state.waterGlasses = Math.min(WATER_GOAL, state.waterGlasses + 1); saveState(); render({ animate: false }); toast('Verre d’eau enregistré'); } },
     { label: 'Enregistrer un aliment consommé', hint: 'Action', k: 'N M', act: () => openModal('meal') },
@@ -3668,6 +3922,14 @@
       state.savingsGoals.filter(g => (g.name || '').toLowerCase().includes(q)).slice(0, 2).forEach(g => {
         paletteMatches.push({ label: g.name, hint: 'Objectif d’épargne', k: '↵', act: () => navigateTo('finance') });
       });
+      (state.notes || []).filter(n => n && ((n.title || '') + ' ' + (n.body || '')).toLowerCase().includes(q)).slice(0, 3).forEach(n => {
+        paletteMatches.push({
+          label: n.title || 'Sans titre',
+          hint: 'Note · ' + notePreview(n.body, 1).split('\n')[0].slice(0, 48),
+          k: '↵',
+          act: () => { navigateTo('notes'); openModal('note', { id: n.id }); }
+        });
+      });
     }
     if (!keepIndex) paletteIndex = 0;
     if (paletteIndex >= paletteMatches.length) paletteIndex = Math.max(0, paletteMatches.length - 1);
@@ -3705,6 +3967,7 @@
     'g k': () => navigateTo('crypto'),
     'g p': () => navigateTo('pronote'),
     'g f': () => navigateTo('finance'),
+    'g n': () => navigateTo('notes'),
     'n t': () => openModal('task'),
     'n m': () => openModal('meal'),
     'n d': () => openModal('hw'),
@@ -3765,7 +4028,7 @@
       return;
     }
     if (key >= '1' && key <= '6') {
-      navigateTo(['overview', 'tasks', 'calories', 'crypto', 'pronote', 'finance', 'agenda'][Number(key) - 1]);
+      navigateTo(['overview', 'tasks', 'calories', 'crypto', 'pronote', 'finance', 'agenda', 'notes'][Number(key) - 1]);
       return;
     }
     if (key === 'w') {
@@ -3830,6 +4093,11 @@
 
   document.addEventListener('input', e => {
     if (e.target && e.target.id === 'fx-amount') refreshFxConverter();
+    if (e.target && e.target.id === 'notes-search') {
+      // Filtrage local : seule la grille est rechargée, le champ garde le focus.
+      state.notesQuery = e.target.value;
+      refreshNotesGrid();
+    }
   });
   document.addEventListener('change', e => {
     if (e.target && e.target.id === 'fx-target') refreshFxConverter();
@@ -3993,6 +4261,8 @@
     advanceBy,
     nextOccurrence,
     spawnNextOccurrence,
-    completeTask
+    completeTask,
+    buildNotesMarkdown,
+    filteredNotes
   };
 })();

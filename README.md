@@ -21,8 +21,8 @@ vivent dans `web-assets/styles/main.css` et `lib/core/theme/app_theme.dart`.
 | `web-assets/index.html` | Entry point servi par GitHub Pages (chemins relatifs `styles/`, `vendor/`, `scripts/`) |
 | `index.html` | même coquille, chemins préfixés `web-assets/` (ouverture directe depuis le dépôt) |
 | `demo.html` | idem — point d'entrée « démo » de la showcase |
-| `web-assets/styles/main.css` | tokens glass, thème, responsive, 7 modules |
-| `web-assets/scripts/app.js` | état dérivé, 7 vues, interactions, modales, palette ⌘K, raccourcis, PWA |
+| `web-assets/styles/main.css` | tokens glass, thème, responsive, 8 modules |
+| `web-assets/scripts/app.js` | état dérivé, 8 vues, interactions, modales, palette ⌘K, raccourcis, PWA |
 | `web-assets/scripts/pronote.js` | client Pronote pour navigateur (BigInt RSA, MD5, session, appels chiffrés) |
 | `web-assets/manifest.webmanifest` | métadonnées PWA (nom, icônes, raccourcis, display standalone) |
 | `web-assets/sw.js` | service worker : coquille hors ligne, API vivantes exclues |
@@ -50,7 +50,7 @@ saturation, seul le voile change — la lisibilité n'est jamais sacrifiée.
 
 ### Fonctionnalités
 
-**Modules (7)**
+**Modules (8)**
 
 - **Vue d'ensemble** : KPI calories / crypto / patrimoine / tâches, courbes d'évolution,
   météo en direct, minuteur de concentration, agenda du jour, prochaines échéances.
@@ -66,6 +66,8 @@ saturation, seul le voile change — la lisibilité n'est jamais sacrifiée.
   crée la suivante à la bonne date (fin de mois et 29 février gérés).
 - **Calories** : bilan énergétique, macro-branches, hydratation, donut des macronutriments,
   conseils nutritionnels automatiques.
+- **Notes** : bloc-notes local (texte, couleur, épinglage), recherche instantanée,
+  aperçu sur la vue d'ensemble, export **Markdown**, recherche dans la palette ⌘K.
 - **Crypto** : valorisation, PnL 24 h / non réalisé, allocation du portefeuille,
   performance par actif, cours publics CoinGecko en direct.
 - **Pronote** : connexion réelle (URL, identifiant, mot de passe, proxy), devoirs,
@@ -202,7 +204,7 @@ lib/
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/pages.yml` | job `verify-demo` (792 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/pages.yml` | job `verify-demo` (867 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
 | `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.
@@ -215,20 +217,20 @@ Tout est exécuté en CI à chaque push et sur chaque pull request :
 
 | Contrôle | Résultat |
 |---|---|
-| Harnais jsdom de la démo (`tools/verify-demo.js`) | **792/792** contrôles, 0 erreur console |
+| Harnais jsdom de la démo (`tools/verify-demo.js`) | **867/867** contrôles, 0 erreur console |
 | Harnais de parcours (`tools/verify-integration.js`) | **70/70** contrôles |
 | Test d'intégration du proxy (`tools/verify-proxy.mjs`) | **14/14** contrôles |
 | Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **41/41** contrôles |
 | Service workers (`tools/verify-service-worker.mjs`) | **30/30** contrôles |
 
-Le harnais de la démo couvre : tokens CSS exacts, icônes vectorielles distinctives, les 7 vues
+Le harnais de la démo couvre : tokens CSS exacts, icônes vectorielles distinctives, les 8 vues
 et leur cohérence de données, la palette ⌘K au clavier, les modales d'ajout, les filtres,
 le Kanban, l'hydratation, le responsive, le mode « mouvement réduit », le quota de stockage,
 la persistance `localStorage`, le client Pronote embarqué, les cotations crypto en direct,
 la météo et les taux de change en direct, l'agenda mensuel, la saisie de dates en langage
-naturel, l'import CSV (transactions et tâches), les tâches répétées, l'annulation des
-suppressions, la synchronisation entre onglets, l'installation PWA, les analyses, le
-format iCalendar et le repli hors ligne.
+naturel, l'import CSV (transactions et tâches), les tâches répétées, le module Notes,
+l'annulation des suppressions, la synchronisation entre onglets, l'installation PWA,
+les analyses, le format iCalendar et le repli hors ligne.
 
 Le harnais de parcours couvre : persistance entre deux chargements, cycle complet d'un
 événement d'agenda et d'une tâche, export/import JSON, export/import iCalendar, raccourcis
