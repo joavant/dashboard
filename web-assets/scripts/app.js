@@ -176,6 +176,116 @@
   }
 
   /** Libellé court d'une échéence en langage naturel. */
+  // --- Cache des données en direct (mode hors ligne) ----------------------
+
+  /**
+   * Les dernières valeurs réelles reçues (cours, météo, taux) sont conservées
+   * dans une entrée de `localStorage` distincte de l'état utilisateur.
+   *
+   * Deux bénéfices :
+   * - le tableau de bord affiche des données réelles même hors ligne, au lieu
+   *   du jeu de démonstration ;
+   * - la sauvegarde JSON exportée reste propre : elle ne contient que les
+   *   données de l'utilisateur.
+   */
+  /** Ancienneté d'un horodatage, en français (« il y a 12 min »). */
+  function relativeAge(timestamp) {
+    if (!timestamp) return 'à une date inconnue';
+    const mins = Math.max(0, Math.round((Date.now() - timestamp) / 60000));
+    if (mins < 1) return "à l'instant";
+    if (mins < 60) return 'il y a ' + mins + ' min';
+    const hours = Math.round(mins / 60);
+    if (hours < 24) return 'il y a ' + hours + ' h';
+    return 'il y a ' + Math.round(hours / 24) + ' j';
+  }
+
+  const LIVE_CACHE_KEY = 'liquid_dashboard_live_v1';
+
+  /** Lit le cache des données en direct (jamais bloquant). */
+  function readLiveCache() {
+    try {
+      const raw = localStorage.getItem(LIVE_CACHE_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  /** Enregistre une section du cache (crypto, weather ou fx). */
+  function writeLiveCache(section, payload) {
+    try {
+      const cache = readLiveCache();
+      cache[section] = Object.assign({ at: Date.now() }, payload || {});
+      localStorage.setItem(LIVE_CACHE_KEY, JSON.stringify(cache));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /** Vide le cache des données en direct. */
+  function clearLiveCache() {
+    try {
+      localStorage.removeItem(LIVE_CACHE_KEY);
+    } catch (_) { /* stockage indisponible */ }
+  }
+
+  /**
+   * Applique les valeurs mises en cache à l'état, sans toucher aux autres
+   * données. `section` limite la restauration à une source ('crypto',
+   * 'weather' ou 'fx') ; sans argument, toutes les sources sont restaurées.
+   * Renvoie le nombre de sections restaurées.
+   */
+  function hydrateFromLiveCache(section) {
+    const cache = readLiveCache();
+    const want = key => !section || section === key;
+    let restored = 0;
+
+    if (want('crypto') && cache.crypto && cache.crypto.prices && state.cryptoPositions) {
+      let applied = 0;
+      state.cryptoPositions.forEach(p => {
+        const sym = String(p.sym || '').toUpperCase();
+        const price = cache.crypto.prices[sym];
+        if (typeof price === 'number' && price > 0) { p.price = price; applied++; }
+        const change = cache.crypto.changes && cache.crypto.changes[sym];
+        if (typeof change === 'number') p.chg = change;
+      });
+      if (applied) {
+        state.cryptoLive = { updatedAt: cache.crypto.at || null, source: 'cache', error: null };
+        restored++;
+      }
+    }
+
+    if (want('weather') && cache.weather && typeof cache.weather.temp === 'number') {
+      state.weather = Object.assign({}, state.weather, {
+        updatedAt: cache.weather.at || null,
+        source: 'cache',
+        error: null,
+        temp: cache.weather.temp,
+        feels: cache.weather.feels,
+        code: cache.weather.code,
+        wind: cache.weather.wind,
+        min: cache.weather.min,
+        max: cache.weather.max,
+        desc: cache.weather.desc
+      });
+      restored++;
+    }
+
+    if (want('fx') && cache.fx && cache.fx.rates) {
+      state.fx = Object.assign({}, state.fx, {
+        updatedAt: cache.fx.at || null,
+        source: 'cache',
+        error: null,
+        rates: Object.assign({}, cache.fx.rates)
+      });
+      restored++;
+    }
+    return restored;
+  }
+
   function naturalDueLabel(iso) {
     const d = parseISO(iso);
     if (!d) return '';
@@ -1185,6 +1295,7 @@
     const live = state.cryptoLive || {};
     if (live.error) return 'Hors ligne · ' + live.error;
     if (!live.updatedAt) return 'Prix de démonstration';
+    if (live.source === 'cache') return 'Derniers prix connus · actualisés ' + relativeAge(live.updatedAt);
     const mins = Math.max(0, Math.round((Date.now() - live.updatedAt) / 60000));
     if (mins < 1) return 'Prix en direct · actualisé à l\'instant';
     if (mins < 60) return 'Prix en direct · actualisé il y a ' + mins + ' min';
@@ -1212,15 +1323,27 @@
         if (id === 'usd-coin') p.hist = p.hist.slice(-5).concat([quote.usd || p.price]);
       });
       state.cryptoLive = { updatedAt: Date.now(), source: 'coingecko', error: null };
+      // Les derniers cours réels sont conservés pour le mode hors ligne.
+      const prices = {};
+      const changes = {};
+      state.cryptoPositions.forEach(p => {
+        const sym = String(p.sym || '').toUpperCase();
+        if (typeof p.price === 'number') prices[sym] = p.price;
+        if (typeof p.chg === 'number') changes[sym] = p.chg;
+      });
+      writeLiveCache('crypto', { prices, changes });
       saveState();
       render({ animate: false });
       if (!silent) toast(updated ? 'Prix mis à jour (CoinGecko)' : 'Aucun prix mis à jour');
       return true;
     } catch (e) {
       const message = (e && e.message) || 'Réseau indisponible';
+      // Hors ligne : on réaffiche les derniers cours connus plutôt que le jeu
+      // de démonstration.
+      const restored = hydrateFromLiveCache('crypto');
       state.cryptoLive = {
         updatedAt: (state.cryptoLive || {}).updatedAt || null,
-        source: (state.cryptoLive || {}).source || 'seed',
+        source: restored ? 'cache' : ((state.cryptoLive || {}).source || 'seed'),
         error: message
       };
       saveState();
@@ -1257,6 +1380,7 @@
     const live = state.weather || {};
     if (live.error) return 'Météo indisponible · ' + live.error;
     if (!live.updatedAt) return 'Météo de démonstration';
+    if (live.source === 'cache') return 'Dernière météo connue · actualisée ' + relativeAge(live.updatedAt);
     const mins = Math.max(0, Math.round((Date.now() - live.updatedAt) / 60000));
     if (mins < 1) return 'Météo en direct · actualisée à l\'instant';
     if (mins < 60) return 'Météo en direct · actualisée il y a ' + mins + ' min';
@@ -1290,14 +1414,26 @@
         max: Math.round((daily.temperature_2m_max && daily.temperature_2m_max[0]) || state.weather.max),
         desc: WMO[code] || 'Nuageux'
       };
+      writeLiveCache('weather', {
+        temp: state.weather.temp,
+        feels: state.weather.feels,
+        code: state.weather.code,
+        wind: state.weather.wind,
+        min: state.weather.min,
+        max: state.weather.max,
+        desc: state.weather.desc,
+        city: state.settings.city
+      });
       saveState();
       render({ animate: false });
       if (!silent) toast('Météo actualisée · ' + state.settings.city);
       return true;
     } catch (e) {
+      const restored = hydrateFromLiveCache('weather');
       state.weather = Object.assign({}, state.weather, {
         error: (e && e.message) || 'Réseau indisponible',
-        updatedAt: (state.weather || {}).updatedAt || null
+        updatedAt: (state.weather || {}).updatedAt || null,
+        source: restored ? 'cache' : (state.weather || {}).source
       });
       saveState();
       render({ animate: false });
@@ -1324,6 +1460,7 @@
     const live = state.fx || {};
     if (live.error) return 'Taux indisponibles · ' + live.error;
     if (!live.updatedAt) return 'Taux de démonstration';
+    if (live.source === 'cache') return 'Derniers taux connus · actualisés ' + relativeAge(live.updatedAt);
     const mins = Math.max(0, Math.round((Date.now() - live.updatedAt) / 60000));
     if (mins < 1) return 'Taux en direct · actualisés à l\'instant';
     if (mins < 60) return 'Taux en direct · actualisés il y a ' + mins + ' min';
@@ -1341,14 +1478,17 @@
       const rates = data && data.rates ? data.rates : null;
       if (!rates) throw new Error('Réponse inattendue');
       state.fx = { updatedAt: Date.now(), source: 'frankfurter', error: null, rates: Object.assign({}, rates) };
+      writeLiveCache('fx', { base, rates: Object.assign({}, rates) });
       saveState();
       render({ animate: false });
       if (!silent) toast('Taux de change actualisés');
       return true;
     } catch (e) {
+      const restored = hydrateFromLiveCache('fx');
       state.fx = Object.assign({}, state.fx, {
         error: (e && e.message) || 'Réseau indisponible',
-        updatedAt: (state.fx || {}).updatedAt || null
+        updatedAt: (state.fx || {}).updatedAt || null,
+        source: restored ? 'cache' : (state.fx || {}).source
       });
       saveState();
       render({ animate: false });
@@ -3070,6 +3210,12 @@
     }
     b = act('export-notes-md');
     if (b) { exportNotesMarkdown(); return; }
+    b = act('clear-live-cache');
+    if (b) {
+      clearLiveCache();
+      toast('Cache des données en direct effacé');
+      return;
+    }
     b = act('install-app');
     if (b) { promptInstall(); return; }
     b = act('share-agenda');
@@ -3536,8 +3682,10 @@
           <div class="settings-actions">
             <button class="btn sm" id="m-set-install" data-act="install-app" type="button" disabled>Installer l’application</button>
             <button class="btn sm" data-act="share-agenda" type="button">Partager l’agenda</button>
+            <button class="btn sm ghost" data-act="clear-live-cache" type="button">Vider le cache en direct</button>
           </div>
           <div class="settings-hint" id="m-set-install-hint">Installation déjà proposée par le navigateur (menu « Installer l’application »).</div>
+          <div class="settings-hint">Les derniers cours, la météo et les taux sont conservés en local : le tableau de bord reste utilisable hors ligne avec des données réelles.</div>
         </div>
         <div class="settings-group">
           <h4 class="settings-title">Sauvegarde</h4>
@@ -4205,6 +4353,10 @@
   // --- Init ---
   applyGlassMode();
   applyRailMode();
+  // Les dernières valeurs réelles connues sont réappliquées avant le premier
+  // rendu : le tableau de bord affiche des données réelles même si le réseau
+  // est indisponible au démarrage.
+  hydrateFromLiveCache();
   render();
   initAmbientField();
 
@@ -4263,6 +4415,14 @@
     spawnNextOccurrence,
     completeTask,
     buildNotesMarkdown,
-    filteredNotes
+    filteredNotes,
+    readLiveCache,
+    writeLiveCache,
+    clearLiveCache,
+    hydrateFromLiveCache,
+    relativeAge,
+    fetchLiveCrypto,
+    fetchLiveWeather,
+    fetchLiveFx
   };
 })();

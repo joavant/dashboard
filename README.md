@@ -116,6 +116,10 @@ saturation, seul le voile change — la lisibilité n'est jamais sacrifiée.
   export/import **iCalendar (.ics)**.
 - **Offline-first** : tout l'état vit dans `localStorage` (clé `liquid_dashboard_data_v2`),
   la coquille est servie depuis le cache, aucune donnée n'est envoyée à un serveur.
+  Les **derniers cours, la météo et les taux de change réels** sont conservés à part
+  (clé `liquid_dashboard_live_v1`) et réappliqués au démarrage : hors ligne, le tableau de
+  bord affiche des données réelles plutôt que le jeu de démonstration. Les libellés
+  indiquent alors « Derniers prix connus · actualisés il y a 12 min ».
 
 ### Servir la démo
 
@@ -204,7 +208,7 @@ lib/
 
 | Workflow | Rôle |
 |---|---|
-| `.github/workflows/pages.yml` | job `verify-demo` (867 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
+| `.github/workflows/pages.yml` | job `verify-demo` (915 contrôles jsdom + 70 contrôles de parcours + 14 proxy + 41 client Pronote + 30 service worker) puis déploiement de `web-assets/` sur GitHub Pages |
 | `.github/workflows/build-apk.yml` | JDK 17 + Flutter stable → `flutter analyze`, `flutter test`, APK release (historique) |
 
 La démo est publiée sur **https://joavant.github.io/dashboard/**.
@@ -217,7 +221,7 @@ Tout est exécuté en CI à chaque push et sur chaque pull request :
 
 | Contrôle | Résultat |
 |---|---|
-| Harnais jsdom de la démo (`tools/verify-demo.js`) | **867/867** contrôles, 0 erreur console |
+| Harnais jsdom de la démo (`tools/verify-demo.js`) | **915/915** contrôles, 0 erreur console |
 | Harnais de parcours (`tools/verify-integration.js`) | **70/70** contrôles |
 | Test d'intégration du proxy (`tools/verify-proxy.mjs`) | **14/14** contrôles |
 | Client Pronote mocké (`tools/verify-pronote-client.mjs`) | **41/41** contrôles |
@@ -230,7 +234,8 @@ la persistance `localStorage`, le client Pronote embarqué, les cotations crypto
 la météo et les taux de change en direct, l'agenda mensuel, la saisie de dates en langage
 naturel, l'import CSV (transactions et tâches), les tâches répétées, le module Notes,
 l'annulation des suppressions, la synchronisation entre onglets, l'installation PWA,
-les analyses, le format iCalendar et le repli hors ligne.
+le cache des données en direct hors ligne, les analyses, le format iCalendar et le
+repli hors ligne.
 
 Le harnais de parcours couvre : persistance entre deux chargements, cycle complet d'un
 événement d'agenda et d'une tâche, export/import JSON, export/import iCalendar, raccourcis

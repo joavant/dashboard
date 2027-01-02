@@ -313,6 +313,75 @@ async function main() {
     setVal(win, doc.getElementById('fx-amount'), '10');
     ok(tag + 'fx converter reacts to input', /11/.test(doc.getElementById('fx-result').textContent), doc.getElementById('fx-result').textContent);
 
+    // --- Cache des données en direct (mode hors ligne) ---
+    const liveCache = win.__dashboard.readLiveCache();
+    ok(tag + 'live cache: crypto prices are cached',
+      !!(liveCache.crypto && liveCache.crypto.prices && liveCache.crypto.prices.BTC === 100000),
+      JSON.stringify(liveCache.crypto && liveCache.crypto.prices));
+    ok(tag + 'live cache: crypto changes are cached',
+      !!(liveCache.crypto && liveCache.crypto.changes && liveCache.crypto.changes.BTC === 1.5),
+      JSON.stringify(liveCache.crypto && liveCache.crypto.changes));
+    ok(tag + 'live cache: weather is cached',
+      !!(liveCache.weather && liveCache.weather.temp === 21),
+      JSON.stringify(liveCache.weather));
+    ok(tag + 'live cache: fx rates are cached',
+      !!(liveCache.fx && liveCache.fx.rates && liveCache.fx.rates.USD === 1.1),
+      JSON.stringify(liveCache.fx && liveCache.fx.rates));
+    ok(tag + 'live cache: the timestamp is recorded',
+      !!(liveCache.crypto && typeof liveCache.crypto.at === 'number' && liveCache.crypto.at > 0),
+      String(liveCache.crypto && liveCache.crypto.at));
+
+    // Le cache vit dans une entrée distincte : la sauvegarde JSON reste propre.
+    const exportedState = JSON.stringify(win.__dashboard.getState());
+    ok(tag + 'live cache: the JSON backup stays free of the cache',
+      !exportedState.includes('liquid_dashboard_live_v1') && !exportedState.includes('"prices"'),
+      exportedState.slice(0, 120));
+
+    // Restauration depuis le cache.
+    win.__dashboard.getState().cryptoPositions.forEach(p => { p.price = 1; });
+    const restored = win.__dashboard.hydrateFromLiveCache('crypto');
+    ok(tag + 'live cache: the crypto section is restored', restored === 1, String(restored));
+    ok(tag + 'live cache: the cached price is applied',
+      win.__dashboard.getState().cryptoPositions.find(p => p.sym === 'BTC').price === 100000,
+      String(win.__dashboard.getState().cryptoPositions.find(p => p.sym === 'BTC').price));
+    ok(tag + 'live cache: the source becomes « cache »',
+      win.__dashboard.getState().cryptoLive.source === 'cache',
+      win.__dashboard.getState().cryptoLive.source);
+    ok(tag + 'live cache: the age is human readable',
+      /il y a|à l'instant/.test(win.__dashboard.relativeAge(Date.now() - 120000)),
+      win.__dashboard.relativeAge(Date.now() - 120000));
+
+    // Hors ligne : les dernières valeurs réelles doivent être réappliquées.
+    win.__dashboard.writeLiveCache('crypto', { prices: { BTC: 12345 }, changes: { BTC: 9.9 } });
+    win.__dashboard.writeLiveCache('weather', { temp: 17, feels: 16, code: 3, wind: 8, min: 10, max: 20, desc: 'Nuageux' });
+    win.__dashboard.writeLiveCache('fx', { base: 'EUR', rates: { USD: 1.25 } });
+    const realFetch = win.fetch;
+    win.fetch = async () => { throw new Error('Réseau indisponible'); };
+    await win.__dashboard.fetchLiveCrypto(true);
+    await win.__dashboard.fetchLiveWeather(true);
+    await win.__dashboard.fetchLiveFx(true);
+    const offlineState = win.__dashboard.getState();
+    ok(tag + 'live cache: offline crypto falls back to the cached price',
+      offlineState.cryptoPositions.find(p => p.sym === 'BTC').price === 12345,
+      String(offlineState.cryptoPositions.find(p => p.sym === 'BTC').price));
+    ok(tag + 'live cache: offline crypto is flagged as cached',
+      offlineState.cryptoLive.source === 'cache' && !!offlineState.cryptoLive.error,
+      JSON.stringify(offlineState.cryptoLive));
+    ok(tag + 'live cache: offline weather falls back to the cached values',
+      offlineState.weather.temp === 17 && offlineState.weather.source === 'cache',
+      JSON.stringify(offlineState.weather));
+    ok(tag + 'live cache: offline fx falls back to the cached rates',
+      offlineState.fx.rates.USD === 1.25 && offlineState.fx.source === 'cache',
+      JSON.stringify(offlineState.fx));
+    win.fetch = realFetch;
+
+    // Une section absente ne restaure rien.
+    win.__dashboard.clearLiveCache();
+    ok(tag + 'live cache: the cache can be cleared',
+      Object.keys(win.__dashboard.readLiveCache()).length === 0);
+    ok(tag + 'live cache: nothing is restored once cleared',
+      win.__dashboard.hydrateFromLiveCache('crypto') === 0);
+
     // --- Minuteur de concentration ---
     await goto(win, doc, '#/');
     ok(tag + 'focus timer rendered', !!doc.getElementById('focus-clock') && /\d+:\d\d/.test(doc.getElementById('focus-clock').textContent));
