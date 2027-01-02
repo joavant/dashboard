@@ -54,6 +54,10 @@ node_modules/
 # être versionnés (la CI restaure la clé depuis les secrets du dépôt).
 android/key.properties
 android/release-keystore.p12
+**/key.properties
+**/release-keystore.p12
+**/keystore.b64
+release-signing-key/
 *.jks
 *.keystore
 *.p12
